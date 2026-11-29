@@ -150,18 +150,9 @@ fn check_for_collisions<H: Hash, B: BuildHasher>(build_hasher: &B, items: &[H], 
     );
 }
 
-#[cfg(specialize)]
 #[allow(unused)] // False positive
 fn hash<H: Hash, B: BuildHasher>(b: &H, build_hasher: &B) -> u64 {
     build_hasher.hash_one(b)
-}
-
-#[cfg(not(specialize))]
-#[allow(unused)] // False positive
-fn hash<H: Hash, B: BuildHasher>(b: &H, build_hasher: &B) -> u64 {
-    let mut hasher = build_hasher.build_hasher();
-    b.hash(&mut hasher);
-    hasher.finish()
 }
 
 #[test]

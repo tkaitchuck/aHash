@@ -92,7 +92,7 @@ If both `runtime-rng` and `compile-time-rng` are enabled the `runtime-rng` will 
 If neither flag is set, seeds can be supplied by the application. [Multiple apis](https://docs.rs/ahash/latest/ahash/random_state/struct.RandomState.html)
 are available to do this.
 
-On a nightly compiler aHash also uses specialization, to hash integers faster. This needs no flag.
+`RandomState<T>` hashes strings and byte vectors faster when `T` is one of them, on any compiler. This needs no flag.
 
 ## Comparison with other hashers
 

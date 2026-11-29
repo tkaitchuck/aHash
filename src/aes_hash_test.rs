@@ -490,17 +490,6 @@ fn test_avalanche_of_fixed_size_values() {
     };
     let (single, pair) = avalanche(hash_u128, 16, &sample_bits(16, 32, &mut random), 1 << 12, true, 9);
     assert!(single < 0.045 && pair < 0.05, "u128: Bias of {} and {}", single, pair);
-    #[cfg(specialize)]
-    {
-        let hash_fixed = |key1: u128, key2: u128, input: &[u8]| {
-            let mut hasher = crate::aes_hash::AHasherFixed(AHasher::test_with_keys(key1, key2));
-            hasher.write_u128(u128::from_ne_bytes(input.try_into().unwrap()));
-            hasher.finish()
-        };
-        let all_bits: Vec<usize> = (0..128).collect();
-        let (single, pair) = avalanche(hash_fixed, 16, &all_bits, 1 << 12, true, 16);
-        assert!(single < 0.045 && pair < 0.05, "Fixed size: Bias of {} and {}", single, pair);
-    }
     for words in 2..=5 {
         let bits = sample_bits(8 * words, 32, &mut random);
         let (single, pair) = avalanche(hash_words, 8 * words, &bits, 1 << 12, true, 10);
