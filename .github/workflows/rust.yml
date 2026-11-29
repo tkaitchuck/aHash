@@ -228,3 +228,13 @@ jobs:
       with:
         toolchain: nightly
     - run: cargo build --manifest-path=no_std_test/Cargo.toml
+  miri:
+    name: Miri
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly
+          components: miri
+      - run: cargo miri test --lib -- specialize::test::test_pointers_hash_alike specialize::test::test_non_static_type_param test::test_non_zero_specialized test::test_specialize_reference_hash random_state::test

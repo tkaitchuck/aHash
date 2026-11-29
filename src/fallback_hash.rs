@@ -78,7 +78,7 @@ impl AHasher {
 
     #[inline]
     #[allow(dead_code)] // Is not called if non-fallback hash is used.
-    pub(crate) fn from_random_state<T>(rand_state: &RandomState<T>) -> AHasher {
+    pub(crate) fn from_random_state<T: ?Sized>(rand_state: &RandomState<T>) -> AHasher {
         let buffer = [rand_state.k0, rand_state.k1];
         let keys = [rand_state.k2, rand_state.k3];
         AHasher {

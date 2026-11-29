@@ -59,26 +59,26 @@ fn is<T: ?Sized, U: ?Sized + 'static>() -> bool {
 
 /// Types whose `Hash` is that of `str`.
 #[inline(always)]
-fn is_string_like<T>() -> bool {
+fn is_string_like<T: ?Sized>() -> bool {
     #[cfg(target_has_atomic = "ptr")]
     if is::<T, Arc<str>>() {
         return true;
     }
-    is::<T, String>() || is::<T, &'static str>() || is::<T, Box<str>>() || is::<T, Rc<str>>()
+    is::<T, str>() || is::<T, String>() || is::<T, &'static str>() || is::<T, Box<str>>() || is::<T, Rc<str>>()
 }
 
 /// Types whose `Hash` is that of `[u8]`.
 #[inline(always)]
-fn is_bytes_like<T>() -> bool {
+fn is_bytes_like<T: ?Sized>() -> bool {
     #[cfg(target_has_atomic = "ptr")]
     if is::<T, Arc<[u8]>>() {
         return true;
     }
-    is::<T, Vec<u8>>() || is::<T, &'static [u8]>() || is::<T, Box<[u8]>>() || is::<T, Rc<[u8]>>()
+    is::<T, [u8]>() || is::<T, Vec<u8>>() || is::<T, &'static [u8]>() || is::<T, Box<[u8]>>() || is::<T, Rc<[u8]>>()
 }
 
 #[inline(always)]
-fn hash_generic<T, V: Hash + ?Sized>(state: &RandomState<T>, value: &V) -> u64 {
+fn hash_generic<T: ?Sized, V: Hash + ?Sized>(state: &RandomState<T>, value: &V) -> u64 {
     let mut hasher = state.build_hasher();
     value.hash(&mut hasher);
     hasher.finish()
@@ -86,7 +86,7 @@ fn hash_generic<T, V: Hash + ?Sized>(state: &RandomState<T>, value: &V) -> u64 {
 
 /// [RandomState::hash_one], with the hasher for `T`.
 #[inline]
-pub(crate) fn hash_one<T, V: Hash + ?Sized>(state: &RandomState<T>, value: &V) -> u64 {
+pub(crate) fn hash_one<T: ?Sized, V: Hash + ?Sized>(state: &RandomState<T>, value: &V) -> u64 {
     if is_string_like::<T>() {
         state.hash_as_str(value)
     } else if is_bytes_like::<T>() {
@@ -96,7 +96,7 @@ pub(crate) fn hash_one<T, V: Hash + ?Sized>(state: &RandomState<T>, value: &V) -
     }
 }
 
-impl<T> RandomState<T> {
+impl<T: ?Sized> RandomState<T> {
     #[inline]
     fn hash_as_str<V: Hash + ?Sized>(&self, value: &V) -> u64 {
         let mut hasher = AHasherStr(self.build_hasher());
@@ -127,12 +127,12 @@ mod test {
         }
     }
 
-    fn state<T>() -> RandomState<T> {
+    fn state<T: ?Sized>() -> RandomState<T> {
         RandomState::with_seeds(1, 2, 3, 4)
     }
 
     /// The hashes under one state of a string through every pointer to it.
-    fn string_hashes<T>(state: &RandomState<T>, s: &str) -> [u64; 9] {
+    fn string_hashes<T: ?Sized>(state: &RandomState<T>, s: &str) -> [u64; 9] {
         let string = s.to_string();
         [
             state.hash_one(s),
@@ -147,7 +147,7 @@ mod test {
         ]
     }
 
-    fn bytes_hashes<T>(state: &RandomState<T>, b: &[u8]) -> [u64; 9] {
+    fn bytes_hashes<T: ?Sized>(state: &RandomState<T>, b: &[u8]) -> [u64; 9] {
         let vec = b.to_owned();
         [
             state.hash_one(b),
@@ -175,6 +175,7 @@ mod test {
         ] {
             let expected = state::<String>().hash_one(s);
             let states = [
+                string_hashes(&state::<str>(), s),
                 string_hashes(&state::<String>(), s),
                 string_hashes(&state::<&str>(), s),
                 string_hashes(&state::<&String>(), s),
@@ -189,6 +190,7 @@ mod test {
             let b = s.as_bytes();
             let expected = state::<Vec<u8>>().hash_one(b);
             let states = [
+                bytes_hashes(&state::<[u8]>(), b),
                 bytes_hashes(&state::<Vec<u8>>(), b),
                 bytes_hashes(&state::<&[u8]>(), b),
                 bytes_hashes(&state::<&Vec<u8>>(), b),
@@ -203,8 +205,25 @@ mod test {
         }
     }
 
+    #[test]
+    fn test_non_static_type_param() {
+        fn check<'a>(s: &'a str, b: &'a [u8]) -> (RandomState<&'a str>, RandomState<&'a [u8]>) {
+            let str_state = RandomState::<&'a str>::with_seeds(1, 2, 3, 4);
+            let bytes_state = RandomState::<&'a [u8]>::with_seeds(1, 2, 3, 4);
+            assert_eq!(str_state.hash_one(s), state::<str>().hash_one(s));
+            assert_eq!(bytes_state.hash_one(b), state::<[u8]>().hash_one(b));
+            (str_state, bytes_state)
+        }
+
+        let owned = "hello world".to_string();
+        let bytes = owned.as_bytes().to_vec();
+        let (_str_state, _bytes_state) = check(&owned, &bytes);
+        drop(owned);
+        drop(bytes);
+    }
+
     /// Asserts that the values all hash differently.
-    fn assert_distinct<V: Hash, T>(state: &RandomState<T>, values: impl IntoIterator<Item = V>, what: &str) {
+    fn assert_distinct<V: Hash, T: ?Sized>(state: &RandomState<T>, values: impl IntoIterator<Item = V>, what: &str) {
         let mut seen = std::collections::HashMap::new();
         for (i, value) in values.into_iter().enumerate() {
             if let Some(j) = seen.insert(state.hash_one(&value), i) {
