@@ -227,38 +227,6 @@ impl AHasher {
         self.sum = aesenc(t0, t1);
         self.chain = aesenc(t2, t3);
     }
-
-    /// For [AHasherFixed], which gets exactly one value: it goes into `sum`, which holds both keys, and its rounds
-    /// are in [Self::fixed_finish]. (Elsewhere values are added after a round, so a run of them costs one
-    /// operation each. With one value, the round can come after it, saving the rounds on the keys.)
-    #[inline(always)]
-    #[cfg(specialize)]
-    fn hash_in_fixed(&mut self, value: u128) {
-        self.sum = xor(self.sum, value);
-    }
-
-    #[inline]
-    #[cfg(specialize)]
-    fn fixed_finish(&self) -> u64 {
-        // Both keys are in the first round's input, so each key bit gets as many rounds as the value.
-        let c = aesenc(self.sum, self.echo);
-        let a = aesenc(aesenc(c, self.chain), PI_U128X2[0]);
-        cfg_if::cfg_if! {
-            if #[cfg(any(
-                all(any(target_arch = "x86", target_arch = "x86_64"), target_feature = "ssse3"),
-                target_arch = "aarch64"
-            ))] {
-                // Two bytes from each column, so each 32 bits of output depend on all 16 S-boxes of the last round,
-                // which cannot be undone.
-                spread_low64(a)
-            } else {
-                // Without a byte shuffle, a second stack does the same, as in `finish`.
-                let b = aesdec(aesdec(c, PI_U128X2[0]), PI_U128X2[1]);
-                let result: [u64; 2] = add_by_64s(a, b).convert();
-                result[0]
-            }
-        }
-    }
 }
 
 /// The first 32 bytes of `data` go into `lanes[pair]`, and the 32 bytes which start one byte later into the
@@ -338,109 +306,15 @@ impl Hasher for AHasher {
     }
 }
 
-#[cfg(specialize)]
-pub(crate) struct AHasherU64 {
-    pub(crate) buffer: u64,
-    pub(crate) pad: u64,
-}
-
-/// A specialized hasher for only primitives under 64 bits.
-#[cfg(specialize)]
-impl Hasher for AHasherU64 {
-    #[inline]
-    fn finish(&self) -> u64 {
-        folded_multiply(self.buffer, self.pad)
-    }
-
-    #[inline]
-    fn write(&mut self, _bytes: &[u8]) {
-        unreachable!("Specialized hasher was called with a different type of object")
-    }
-
-    #[inline]
-    fn write_u8(&mut self, i: u8) {
-        self.write_u64(i as u64);
-    }
-
-    #[inline]
-    fn write_u16(&mut self, i: u16) {
-        self.write_u64(i as u64);
-    }
-
-    #[inline]
-    fn write_u32(&mut self, i: u32) {
-        self.write_u64(i as u64);
-    }
-
-    #[inline]
-    fn write_u64(&mut self, i: u64) {
-        self.buffer = folded_multiply(i ^ self.buffer, MULTIPLE);
-    }
-
-    #[inline]
-    fn write_u128(&mut self, _i: u128) {
-        unreachable!("Specialized hasher was called with a different type of object")
-    }
-
-    #[inline]
-    fn write_usize(&mut self, _i: usize) {
-        unreachable!("Specialized hasher was called with a different type of object")
-    }
-}
-
-#[cfg(specialize)]
-pub(crate) struct AHasherFixed(pub AHasher);
-
-/// A specialized hasher for primitives which are hashed as one value: `u128`, `i128`, `usize` and `isize`.
-#[cfg(specialize)]
-impl Hasher for AHasherFixed {
-    #[inline]
-    fn finish(&self) -> u64 {
-        self.0.fixed_finish()
-    }
-
-    #[inline]
-    fn write(&mut self, _bytes: &[u8]) {
-        unreachable!("Specialized hasher was called with a different type of object")
-    }
-
-    #[inline]
-    fn write_u8(&mut self, i: u8) {
-        self.write_u64(i as u64);
-    }
-
-    #[inline]
-    fn write_u16(&mut self, i: u16) {
-        self.write_u64(i as u64);
-    }
-
-    #[inline]
-    fn write_u32(&mut self, i: u32) {
-        self.write_u64(i as u64);
-    }
-
-    #[inline]
-    fn write_u64(&mut self, i: u64) {
-        self.0.hash_in_fixed(i as u128);
-    }
-
-    #[inline]
-    fn write_u128(&mut self, i: u128) {
-        self.0.hash_in_fixed(i);
-    }
-
-    #[inline]
-    fn write_usize(&mut self, i: usize) {
-        self.0.hash_in_fixed(i as u128);
-    }
-}
-
-#[cfg(specialize)]
+/// The hasher for strings: [RandomState](crate::RandomState)`<T>::hash_one` for a `T` whose `Hash` is that of
+/// `str`, such as `String` or `&str`.
+///
+/// A `str` hashes as a `write` of its bytes and then `write_u8(0xff)`, which tells the end of one string from the
+/// start of the next. A string alone in the hash needs no such mark, so `write_u8(0xff)` is dropped. Every other call
+/// goes into the hash as the generic hasher takes it. So a value that is not a string still gets a hash in which all
+/// its parts count, except a `u8` of `0xff`.
 pub(crate) struct AHasherStr(pub AHasher);
 
-/// A specialized hasher for strings
-/// Note that the other types don't panic because the hash impl for String tacks on an unneeded call. (As does vec)
-#[cfg(specialize)]
 impl Hasher for AHasherStr {
     #[inline]
     fn finish(&self) -> u64 {
@@ -453,22 +327,88 @@ impl Hasher for AHasherStr {
     }
 
     #[inline]
-    fn write_u8(&mut self, _i: u8) {}
+    fn write_u8(&mut self, i: u8) {
+        if i != 0xff {
+            self.0.write_u8(i)
+        }
+    }
 
     #[inline]
-    fn write_u16(&mut self, _i: u16) {}
+    fn write_u16(&mut self, i: u16) {
+        self.0.write_u16(i)
+    }
 
     #[inline]
-    fn write_u32(&mut self, _i: u32) {}
+    fn write_u32(&mut self, i: u32) {
+        self.0.write_u32(i)
+    }
 
     #[inline]
-    fn write_u64(&mut self, _i: u64) {}
+    fn write_u64(&mut self, i: u64) {
+        self.0.write_u64(i)
+    }
 
     #[inline]
-    fn write_u128(&mut self, _i: u128) {}
+    fn write_u128(&mut self, i: u128) {
+        self.0.write_u128(i)
+    }
 
     #[inline]
-    fn write_usize(&mut self, _i: usize) {}
+    fn write_usize(&mut self, i: usize) {
+        self.0.write_usize(i)
+    }
+}
+
+/// The hasher for byte slices: [RandomState](crate::RandomState)`<T>::hash_one` for a `T` whose `Hash` is that of
+/// `[u8]`, such as `Vec<u8>` or `&[u8]`.
+///
+/// A slice hashes as `write_usize` of its length and then a `write` of its bytes. `write` takes the length of its
+/// bytes anyway, so here `write_usize` does that step, [AHasher::add_length], and `write` only the rest. The hash of a
+/// slice is then [AHasherStr]'s hash of the same bytes. Every other call goes into the hash as the generic hasher
+/// takes it. So a value that is not a slice still gets a hash in which all its parts count, except that its `usize`s
+/// are taken as lengths, and some sets of them collide.
+pub(crate) struct AHasherBytes(pub AHasher);
+
+impl Hasher for AHasherBytes {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0.finish()
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        self.0.write_data(bytes)
+    }
+
+    #[inline]
+    fn write_u8(&mut self, i: u8) {
+        self.0.write_u8(i)
+    }
+
+    #[inline]
+    fn write_u16(&mut self, i: u16) {
+        self.0.write_u16(i)
+    }
+
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        self.0.write_u32(i)
+    }
+
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.0.write_u64(i)
+    }
+
+    #[inline]
+    fn write_u128(&mut self, i: u128) {
+        self.0.write_u128(i)
+    }
+
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.0.add_length(i)
+    }
 }
 
 #[cfg(test)]

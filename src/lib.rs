@@ -97,7 +97,6 @@ Note the import of [HashMapExt]. This is needed for the constructor.
 #![deny(clippy::correctness, clippy::complexity, clippy::perf)]
 #![allow(clippy::pedantic, clippy::cast_lossless, clippy::unreadable_literal)]
 #![cfg_attr(all(not(test), not(feature = "std")), no_std)]
-#![cfg_attr(specialize, feature(min_specialization))]
 #![cfg_attr(
     all(feature = "nightly-arm-aes", target_arch = "arm", target_feature = "aes", not(miri)),
     feature(stdarch_arm_neon_intrinsics)
@@ -259,7 +258,6 @@ impl Default for AHasher {
 #[cfg(test)]
 mod test {
     use crate::convert::Convert;
-    use crate::specialize::CallHasher;
     use crate::*;
     use core::hash::Hash;
     use core::hash::Hasher;
@@ -321,15 +319,15 @@ mod test {
     fn test_non_zero_specialized() {
         let hasher_build = RandomState::<String>::with_seeds(0, 0, 0, 0);
 
-        let h1 = String::get_hash("foo", &hasher_build);
-        let h2 = String::get_hash("bar", &hasher_build);
+        let h1 = hasher_build.hash_one("foo");
+        let h2 = hasher_build.hash_one("bar");
         assert_ne!(h1, 0);
         assert_ne!(h2, 0);
         assert_ne!(h1, h2);
 
         let hasher_build = RandomState::<u64>::with_seeds(0, 0, 0, 0);
-        let h1 = u64::get_hash(&3_u64, &hasher_build);
-        let h2 = u64::get_hash(&4_u64, &hasher_build);
+        let h1 = hasher_build.hash_one(3_u64);
+        let h2 = hasher_build.hash_one(4_u64);
         assert_ne!(h1, 0);
         assert_ne!(h2, 0);
         assert_ne!(h1, h2);
@@ -346,13 +344,6 @@ mod test {
         let h1 = hasher_build.hash_one(1u64);
         let h2 = hasher_build.hash_one(&1u64);
         let h3 = hasher_build.hash_one(&&1u64);
-
-        assert_eq!(h1, h2);
-        assert_eq!(h1, h3);
-
-        let h1 = u64::get_hash(&1_u64, &hasher_build);
-        let h2 = u64::get_hash(&&1_u64, &hasher_build);
-        let h3 = u64::get_hash(&&&1_u64, &hasher_build);
 
         assert_eq!(h1, h2);
         assert_eq!(h1, h3);

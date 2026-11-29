@@ -73,6 +73,29 @@ fn hash_one_ints(states: &IntStates, a: u8, b: u32, c: u64, d: u128, e: usize, f
     ]
 }
 
+// Values that do not hash like the type of the state.
+#[inline(never)]
+#[no_panic]
+fn hash_one_other_values(
+    strings: &RandomState<String>,
+    vecs: &RandomState<Vec<u8>>,
+    ints: &RandomState<u64>,
+    s: &str,
+    bytes: &[u8],
+    n: u64,
+) -> [u64; 8] {
+    [
+        strings.hash_one(n),
+        strings.hash_one((s, n)),
+        strings.hash_one([s, s]),
+        vecs.hash_one(n as usize),
+        vecs.hash_one(s),
+        vecs.hash_one([n as u32, n as u32]),
+        vecs.hash_one((bytes, n as u8)),
+        ints.hash_one(s),
+    ]
+}
+
 // The unspecialized path.
 #[inline(never)]
 #[no_panic]
@@ -103,6 +126,14 @@ fn test_no_panic() {
         hash_via_trait(black_box(state.build_hasher()), s, b, black_box(len as i32));
         hash_one_strings(black_box(&strings), s, black_box(text[..len].to_string()));
         hash_one_bytes(black_box(&vecs), b, black_box(bytes[..len].to_vec()));
+        hash_one_other_values(
+            black_box(&strings),
+            black_box(&vecs),
+            black_box(&ints.c),
+            s,
+            b,
+            black_box(len as u64),
+        );
     }
     write_ints(
         black_box(state.build_hasher()),

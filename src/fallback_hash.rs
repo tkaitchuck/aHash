@@ -156,31 +156,6 @@ impl AHasher {
         self.hash_in(second);
     }
 
-    /// Process data > 32 bytes.
-    #[inline(always)]
-    fn hash_in_long(&mut self, mut data: &[u8]) {
-        debug_assert!(data.len() > 32);
-        // (These products are needed first, so they take their keys the way `hash_in` does.)
-        let [first, second] = data.read_last_u128x2();
-        self.hash_in_2(first, second);
-        let mut buffer = self.buffer;
-        let mut keys: u128 = self.keys.convert();
-        let increments: u128 = self.increments.convert();
-        while data.len() > 32 {
-            let (blocks, rest) = data.read_u128x2();
-            for block in blocks {
-                // (The keys stay in a vector register: One load, one xor and one add for a block. The operands
-                // then have to be moved to be multiplied, but in a loop they are ready before the buffer is.)
-                let operands: [u64; 2] = xor(block, keys).convert();
-                keys = add_by_64s(keys, increments);
-                buffer = Self::combine(buffer, operands);
-            }
-            data = rest;
-        }
-        self.buffer = buffer;
-        self.keys = keys.convert();
-    }
-
     /// Adds the length of a `write` to the buffer.
     #[inline(always)]
     fn add_length(&mut self, length: usize) {
@@ -188,10 +163,37 @@ impl AHasher {
         self.buffer[0] = self.buffer[0].wrapping_add(length as u64).wrapping_mul(MULTIPLE);
     }
 
-    #[inline]
-    #[cfg(specialize)]
-    fn short_finish(&self) -> u64 {
-        folded_multiply(self.buffer[0], self.buffer[1])
+    /// The data step of a `write` of at most 8 bytes by [AHasherStr] or [AHasherBytes], after
+    /// [Self::add_short_length]: One multiply of the buffer, where [Hasher::write] would take a block. The lengths of
+    /// the short writes so far key it from the high half of `buffer[1]`, which the input cannot reach, so they cannot
+    /// cancel: The order and the lengths of the writes count, not only their total. Both operands depend on the input
+    /// here too, but only in their low 32 bits. Xoring the halves of the product is only a problem when all of the
+    /// bits of an operand can be complemented. (See `test_short_string_differences_do_not_scale`.)
+    #[cfg_attr(aes_hash, allow(dead_code))] // Not used with AES.
+    #[inline(always)]
+    fn write_short_data(&mut self, input: &[u8]) {
+        debug_assert!(input.len() <= 8);
+        // (Each from at most 32 bits, so that the lengths are out of their reach.)
+        let [first, last]: [u64; 2] = if input.len() >= 2 {
+            if input.len() >= 4 {
+                [u64::from(input.read_u32().0), u64::from(input.read_last_u32())]
+            } else {
+                [u64::from(input.read_u16().0), u64::from(input[input.len() - 1])]
+            }
+        } else if input.len() > 0 {
+            [u64::from(input[0]), u64::from(input[0])]
+        } else {
+            [0, 0]
+        };
+        self.buffer[0] = folded_multiply(first ^ self.buffer[0], last ^ self.buffer[1]);
+    }
+
+    /// The length step of a `write` of at most 8 bytes by [AHasherStr] or [AHasherBytes]: Adds the length to the high
+    /// half of `buffer[1]`, which keys [Self::write_short_data].
+    #[cfg_attr(aes_hash, allow(dead_code))] // Not used with AES.
+    #[inline(always)]
+    fn add_short_length(&mut self, length: usize) {
+        self.buffer[1] = self.buffer[1].wrapping_add((length as u64) << 32);
     }
 }
 
@@ -272,21 +274,59 @@ impl Hasher for AHasher {
 /// by reference: By value there would be more arguments than registers to pass them in.)
 #[inline(never)]
 fn write_over_16(low: u64, high: u64, keys: &mut [u64; 2], increments: &[u64; 2], data: &[u8]) -> (u64, u64) {
-    debug_assert!(data.len() > 16);
     let mut hasher = AHasher {
         buffer: [low, high],
         keys: *keys,
         increments: *increments,
     };
     hasher.add_length(data.len());
+    hash_over_16(&mut hasher, data);
+    *keys = hasher.keys;
+    (hasher.buffer[0], hasher.buffer[1])
+}
+
+/// [write_over_16] without the length, for [AHasherBytes].
+#[cfg_attr(aes_hash, allow(dead_code))] // Not used with AES.
+#[inline(never)]
+fn write_data_over_16(low: u64, high: u64, keys: &mut [u64; 2], increments: &[u64; 2], data: &[u8]) -> (u64, u64) {
+    let mut hasher = AHasher {
+        buffer: [low, high],
+        keys: *keys,
+        increments: *increments,
+    };
+    hash_over_16(&mut hasher, data);
+    *keys = hasher.keys;
+    (hasher.buffer[0], hasher.buffer[1])
+}
+
+/// The data step of [write_over_16] and [write_data_over_16].
+#[inline(always)]
+fn hash_over_16(hasher: &mut AHasher, mut data: &[u8]) {
+    debug_assert!(data.len() > 16);
     //A 'binary search' on sizes reduces the number of comparisons.
     if data.len() > 32 {
+        // (The last blocks first: These products are needed first, so they take their keys the way `hash_in` does.)
+        let [first, second] = data.read_last_u128x2();
+        hasher.hash_in_2(first, second);
         if data.len() > 64 {
-            hasher.hash_in_long(data);
+            let mut buffer = hasher.buffer;
+            let mut keys: u128 = hasher.keys.convert();
+            let increments: u128 = hasher.increments.convert();
+            while data.len() > 32 {
+                let (blocks, rest) = data.read_u128x2();
+                for block in blocks {
+                    // (The keys stay in a vector register: One load, one xor and one add for a block. The operands
+                    // then have to be moved to be multiplied, but in a loop they are ready before the buffer is.)
+                    let operands: [u64; 2] = xor(block, keys).convert();
+                    keys = add_by_64s(keys, increments);
+                    buffer = AHasher::combine(buffer, operands);
+                }
+                data = rest;
+            }
+            hasher.buffer = buffer;
+            hasher.keys = keys.convert();
         } else {
-            //len 33-64, in the order `hash_in_long` would take it
-            let [first, second] = data.read_last_u128x2();
-            hasher.hash_in_2(first, second);
+            //len 33-64
             let ([first, second], _) = data.read_u128x2();
             hasher.hash_in_2(first, second);
         }
@@ -294,114 +334,18 @@ fn write_over_16(low: u64, high: u64, keys: &mut [u64; 2], increments: &[u64; 2]
         //len 17-32
         hasher.hash_in_2(data.read_u128().0, data.read_last_u128());
     }
-    *keys = hasher.keys;
-    (hasher.buffer[0], hasher.buffer[1])
 }
 
-#[cfg(specialize)]
-pub(crate) struct AHasherU64 {
-    pub(crate) buffer: u64,
-    pub(crate) pad: u64,
-}
-
-/// A specialized hasher for only primitives under 64 bits.
-#[cfg(specialize)]
-impl Hasher for AHasherU64 {
-    #[inline]
-    fn finish(&self) -> u64 {
-        folded_multiply(self.buffer, self.pad)
-        //self.buffer
-    }
-
-    #[inline]
-    fn write(&mut self, _bytes: &[u8]) {
-        unreachable!("Specialized hasher was called with a different type of object")
-    }
-
-    #[inline]
-    fn write_u8(&mut self, i: u8) {
-        self.write_u64(i as u64);
-    }
-
-    #[inline]
-    fn write_u16(&mut self, i: u16) {
-        self.write_u64(i as u64);
-    }
-
-    #[inline]
-    fn write_u32(&mut self, i: u32) {
-        self.write_u64(i as u64);
-    }
-
-    #[inline]
-    fn write_u64(&mut self, i: u64) {
-        self.buffer = folded_multiply(i ^ self.buffer, MULTIPLE);
-    }
-
-    #[inline]
-    fn write_u128(&mut self, _i: u128) {
-        unreachable!("Specialized hasher was called with a different type of object")
-    }
-
-    #[inline]
-    fn write_usize(&mut self, _i: usize) {
-        unreachable!("Specialized hasher was called with a different type of object")
-    }
-}
-
-#[cfg(specialize)]
-pub(crate) struct AHasherFixed(pub AHasher);
-
-/// A specialized hasher for fixed size primitives larger than 64 bits.
-#[cfg(specialize)]
-impl Hasher for AHasherFixed {
-    #[inline]
-    fn finish(&self) -> u64 {
-        self.0.short_finish()
-    }
-
-    #[inline]
-    fn write(&mut self, bytes: &[u8]) {
-        self.0.write(bytes)
-    }
-
-    #[inline]
-    fn write_u8(&mut self, i: u8) {
-        self.write_u64(i as u64);
-    }
-
-    #[inline]
-    fn write_u16(&mut self, i: u16) {
-        self.write_u64(i as u64);
-    }
-
-    #[inline]
-    fn write_u32(&mut self, i: u32) {
-        self.write_u64(i as u64);
-    }
-
-    #[inline]
-    fn write_u64(&mut self, i: u64) {
-        self.0.write_u64(i);
-    }
-
-    #[inline]
-    fn write_u128(&mut self, i: u128) {
-        self.0.write_u128(i);
-    }
-
-    #[inline]
-    fn write_usize(&mut self, i: usize) {
-        self.0.write_usize(i);
-    }
-}
-
-#[cfg(specialize)]
+/// The hasher for strings: [RandomState](crate::RandomState)`<T>::hash_one` for a `T` whose `Hash` is that of
+/// `str`, such as `String` or `&str`.
+///
+/// A `str` hashes as a `write` of its bytes and then `write_u8(0xff)`, which tells the end of one string from the
+/// start of the next. A string alone in the hash needs no such mark, so `write_u8(0xff)` is dropped. A `write` of at
+/// most 8 bytes takes one multiply rather than a block. Every other call goes into the hash as the generic hasher
+/// takes it. So a value that is not a string still gets a hash in which all its parts count, except a `u8` of `0xff`.
+#[cfg_attr(aes_hash, allow(dead_code))] // Not used with AES.
 pub(crate) struct AHasherStr(pub AHasher);
 
-/// A specialized hasher for a single string
-/// Note that the other types don't panic because the hash impl for String tacks on an unneeded call. (As does vec)
-#[cfg(specialize)]
 impl Hasher for AHasherStr {
     #[inline]
     fn finish(&self) -> u64 {
@@ -413,32 +357,116 @@ impl Hasher for AHasherStr {
         if bytes.len() > 8 {
             self.0.write(bytes)
         } else {
-            let value = read_small(bytes);
-            // Both operands depend on the input here too, but only in their low 32 bits. Xoring the halves of
-            // the product is only a problem when all of the bits of an operand can be complemented.
-            // (See `test_short_string_differences_do_not_scale`.)
-            self.0.buffer[0] = folded_multiply(value[0] ^ self.0.buffer[0], value[1] ^ self.0.keys[1]);
-            self.0.buffer[1] = self.0.buffer[1].wrapping_add(bytes.len() as u64);
+            self.0.add_short_length(bytes.len());
+            self.0.write_short_data(bytes);
         }
     }
 
     #[inline]
-    fn write_u8(&mut self, _i: u8) {}
+    fn write_u8(&mut self, i: u8) {
+        if i != 0xff {
+            self.0.write_u8(i)
+        }
+    }
 
     #[inline]
-    fn write_u16(&mut self, _i: u16) {}
+    fn write_u16(&mut self, i: u16) {
+        self.0.write_u16(i)
+    }
 
     #[inline]
-    fn write_u32(&mut self, _i: u32) {}
+    fn write_u32(&mut self, i: u32) {
+        self.0.write_u32(i)
+    }
 
     #[inline]
-    fn write_u64(&mut self, _i: u64) {}
+    fn write_u64(&mut self, i: u64) {
+        self.0.write_u64(i)
+    }
 
     #[inline]
-    fn write_u128(&mut self, _i: u128) {}
+    fn write_u128(&mut self, i: u128) {
+        self.0.write_u128(i)
+    }
 
     #[inline]
-    fn write_usize(&mut self, _i: usize) {}
+    fn write_usize(&mut self, i: usize) {
+        self.0.write_usize(i)
+    }
+}
+
+/// The hasher for byte slices: [RandomState](crate::RandomState)`<T>::hash_one` for a `T` whose `Hash` is that of
+/// `[u8]`, such as `Vec<u8>` or `&[u8]`.
+///
+/// A slice hashes as `write_usize` of its length and then a `write` of its bytes. `write` takes the length of its
+/// bytes anyway, so here `write_usize` does that step, and `write` only the rest. The hash of a slice is then
+/// [AHasherStr]'s hash of the same bytes. Every other call goes into the hash as the generic hasher takes it. So a
+/// value that is not a slice still gets a hash in which all its parts count, except that its `usize`s are taken as
+/// lengths, and some sets of them collide.
+#[cfg_attr(aes_hash, allow(dead_code))] // Not used with AES.
+pub(crate) struct AHasherBytes(pub AHasher);
+
+impl Hasher for AHasherBytes {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0.finish()
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let hasher = &mut self.0;
+        if bytes.len() > 8 {
+            if bytes.len() <= 16 {
+                hasher.hash_in([bytes.read_u64().0, bytes.read_last_u64()].convert())
+            } else {
+                let (low, high) = write_data_over_16(
+                    hasher.buffer[0],
+                    hasher.buffer[1],
+                    &mut hasher.keys,
+                    &hasher.increments,
+                    bytes,
+                );
+                hasher.buffer = [low, high];
+            }
+        } else {
+            hasher.write_short_data(bytes)
+        }
+    }
+
+    #[inline]
+    fn write_u8(&mut self, i: u8) {
+        self.0.write_u8(i)
+    }
+
+    #[inline]
+    fn write_u16(&mut self, i: u16) {
+        self.0.write_u16(i)
+    }
+
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        self.0.write_u32(i)
+    }
+
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.0.write_u64(i)
+    }
+
+    #[inline]
+    fn write_u128(&mut self, i: u128) {
+        self.0.write_u128(i)
+    }
+
+    /// The length step of the `write` that follows, where `write` would do it for that length.
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        if i > 8 {
+            self.0.add_length(i)
+        } else {
+            self.0.add_short_length(i)
+        }
+    }
 }
 
 #[cfg(test)]

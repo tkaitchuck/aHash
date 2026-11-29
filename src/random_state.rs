@@ -211,14 +211,14 @@ cfg_if::cfg_if! {
 /// [HashMap]: std::collections::HashMap
 ///
 /// # Type parameter
-/// `RandomState<T>` takes a type parameter `T`. This type is used to determine which hashing
-/// algorithm will be used. Normally this is the type of the items to be hashed.
-/// However, it is also possible to hash other types provided their implementation of [Hash] is
-/// functionally the same as the `T`'s implementation of [Hash].
-/// (Or if one derefs into the other).
+/// `RandomState<T>` takes the type of the items to be hashed, `T`.
+/// This selects the algorithm that is used for hashing. The item passed to `hash_one` does
+/// not have to be this exact type, but must hash similarly. For example:
+/// * `T` can be `String` and any of `&str`, `Box<str>`, `Rc<str>` and `Arc<str>` etc. could be hashed.
+/// * `T` could be `Vec<u8>` and any of  `&[u8]`, `Box<[u8]>`, `Rc<[u8]>` and `Arc<[u8]>` or their references could be passed.
 ///
-/// For example, it is possible to use a `RandomState<String>` to hash not only `String`s but also
-/// `&str`s, `Box<str>`s, or `&Box<String>`:
+/// Using `T` as a different type is useful for avoiding the need to declare lifetimes.
+///
 /// ```
 /// use std::hash::BuildHasher;
 /// use ahash::RandomState;
@@ -228,12 +228,12 @@ cfg_if::cfg_if! {
 /// let v2 = state.hash_one(&Box::new("foo"));
 /// assert_eq!(v1, v2);
 /// ```
-/// This is convenient because it avoids the need to declare lifetimes.
 ///
-/// Similarly, it is possible to use a `RandomState<u64>` to hash a `&u64` or a `Box<u64>` etc.
+/// If the value passed to the hasher does not hash similarly to `T`, the resulting hash may be
+/// computed slower than a matching type, or be of lower quality. But it will not panic.
 ///
 /// If you wish to hash items of heterogeneous types use `RandomState<()>`. This will use a generic
-/// algorithm which will work for any type.
+/// algorithm which will work well for any type.
 /// ```
 /// use std::hash::BuildHasher;
 /// use ahash::RandomState;
@@ -522,7 +522,7 @@ impl<T> BuildHasher for RandomState<T> {
 ```
     "##
     )]
-    /// (Note that these two ways to get a hash may not produce the same value for the same data)
+    /// `hash_one` picks the hashing algorithm based on `T`, as [RandomState] describes above.
     ///
     /// This is intended as a convenience for code which *consumes* hashes, such
     /// as the implementation of a hash table or in unit tests that check
@@ -534,8 +534,7 @@ impl<T> BuildHasher for RandomState<T> {
     /// [`Hasher`], not to call this method repeatedly and combine the results.
     #[inline]
     fn hash_one<V: Hash>(&self, x: V) -> u64 {
-        use crate::specialize::CallHasher;
-        T::get_hash(&x, self)
+        crate::specialize::hash_one(self, &x)
     }
 }
 
@@ -607,7 +606,7 @@ impl<T> BuildHasher for SmallState<T> {
 ```
     "##
     )]
-    /// (Note that these two ways to get a hash may not produce the same value for the same data)
+    /// `hash_one` picks the hashing algorithm based on `T`, as [RandomState] describes above.
     ///
     /// This is intended as a convenience for code which *consumes* hashes, such
     /// as the implementation of a hash table or in unit tests that check
@@ -619,35 +618,7 @@ impl<T> BuildHasher for SmallState<T> {
     /// [`Hasher`], not to call this method repeatedly and combine the results.
     #[inline]
     fn hash_one<V: Hash>(&self, x: V) -> u64 {
-        use crate::specialize::CallHasher;
-        T::get_hash(&x, &self.random_state())
-    }
-}
-
-#[cfg(specialize)]
-impl<T> RandomState<T> {
-    #[inline]
-    pub(crate) fn hash_as_u64<V: Hash + ?Sized>(&self, value: &V) -> u64 {
-        let mut hasher = AHasherU64 {
-            buffer: self.k1,
-            pad: self.k0,
-        };
-        value.hash(&mut hasher);
-        hasher.finish()
-    }
-
-    #[inline]
-    pub(crate) fn hash_as_fixed_length<V: Hash + ?Sized>(&self, value: &V) -> u64 {
-        let mut hasher = AHasherFixed(self.build_hasher());
-        value.hash(&mut hasher);
-        hasher.finish()
-    }
-
-    #[inline]
-    pub(crate) fn hash_as_str<V: Hash + ?Sized>(&self, value: &V) -> u64 {
-        let mut hasher = AHasherStr(self.build_hasher());
-        value.hash(&mut hasher);
-        hasher.finish()
+        crate::specialize::hash_one(&self.random_state(), &x)
     }
 }
 
