@@ -255,38 +255,56 @@ cfg_if::cfg_if! {
 ///
 #[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
 #[cfg_attr(feature = "serde", serde(bound = ""))]
-#[derive(Clone)]
-pub struct RandomState<T> {
+pub struct RandomState<T: ?Sized> {
     pub(crate) k0: u64,
     pub(crate) k1: u64,
     pub(crate) k2: u64,
     pub(crate) k3: u64,
     #[cfg_attr(feature = "serde", serde(skip))]
-    _h: PhantomData<T>,
+    _h: PhantomData<fn() -> T>,
 }
 
 /// Provides a Hasher factory similar to [RandomState] that uses less memory at the cost
 /// of a slower `build_hasher` function. (Which is generally called once per item hashed)
 /// In general [RandomState] should be preferred unless there is a need for reduced memory use.
-#[derive(Clone)]
-pub struct SmallState<T> {
+#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
+#[cfg_attr(feature = "serde", serde(bound = ""))]
+pub struct SmallState<T: ?Sized> {
     key: u64,
-    _h: PhantomData<T>,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    _h: PhantomData<fn() -> T>,
 }
 
-impl<T> fmt::Debug for RandomState<T> {
+impl<T: ?Sized> Clone for RandomState<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Self::from_raw_keys(self.k0, self.k1, self.k2, self.k3)
+    }
+}
+
+impl<T: ?Sized> Clone for SmallState<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Self {
+            key: self.key,
+            _h: PhantomData,
+        }
+    }
+}
+
+impl<T: ?Sized> fmt::Debug for RandomState<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.pad("RandomState { .. }")
     }
 }
 
-impl<T> fmt::Debug for SmallState<T> {
+impl<T: ?Sized> fmt::Debug for SmallState<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.pad("SmallState { .. }")
     }
 }
 
-impl<T> RandomState<T> {
+impl<T: ?Sized> RandomState<T> {
     /// Create a new `RandomState` `BuildHasher` using random keys.
     ///
     /// Each instance will have a unique set of keys derived from [RandomSource].
@@ -372,7 +390,7 @@ impl<T> RandomState<T> {
     }
 }
 
-impl<T> SmallState<T> {
+impl<T: ?Sized> SmallState<T> {
     /// Create a new `SmallState` `BuildHasher` using random keys.
     ///
     /// Each instance will have a unique set of keys derived from [RandomSource].
@@ -434,7 +452,7 @@ impl<T> SmallState<T> {
 /// `compile-time-rng` are enabled. This is to prevent weakly keyed maps from being accidentally created. Instead one of
 /// constructors for [RandomState] must be used.
 #[cfg(any(feature = "compile-time-rng", feature = "runtime-rng", feature = "no-rng"))]
-impl<T> Default for RandomState<T> {
+impl<T: ?Sized> Default for RandomState<T> {
     #[inline]
     fn default() -> Self {
         Self::new()
@@ -447,14 +465,14 @@ impl<T> Default for RandomState<T> {
 ///
 /// This is the same as [SmallState::new()]
 #[cfg(any(feature = "compile-time-rng", feature = "runtime-rng", feature = "no-rng"))]
-impl<T> Default for SmallState<T> {
+impl<T: ?Sized> Default for SmallState<T> {
     #[inline]
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<T> BuildHasher for RandomState<T> {
+impl<T: ?Sized> BuildHasher for RandomState<T> {
     type Hasher = AHasher;
 
     /// Constructs a new [AHasher] with keys based on this [RandomState] object.
@@ -538,7 +556,7 @@ impl<T> BuildHasher for RandomState<T> {
     }
 }
 
-impl<T> BuildHasher for SmallState<T> {
+impl<T: ?Sized> BuildHasher for SmallState<T> {
     type Hasher = AHasher;
 
     /// Constructs a new [AHasher] with keys based on this [SmallState] object.
@@ -660,6 +678,23 @@ mod test {
         let deserialized: RandomState<NotSerializable> =
             bincode::deserialize(&serialized).expect("failed to deserialize");
         assert_eq!(rs.k0, deserialized.k0);
+
+        let ss = SmallState::<u64>::new();
+        let serialized = bincode::serialize(&ss).expect("failed to serialize");
+        let deserialized: SmallState<u64> = bincode::deserialize(&serialized).expect("failed to deserialize");
+        assert_eq!(ss.key, deserialized.key);
+        assert_eq!(ss.hash_one(1234_u64), deserialized.hash_one(1234_u64));
+
+        let ss = SmallState::<NotSerializable>::with_seed(42);
+        let serialized = bincode::serialize(&ss).expect("failed to serialize");
+        let deserialized: SmallState<NotSerializable> =
+            bincode::deserialize(&serialized).expect("failed to deserialize");
+        assert_eq!(ss.key, deserialized.key);
+
+        let ss = SmallState::<str>::with_seed(42);
+        let serialized = bincode::serialize(&ss).expect("failed to serialize");
+        let deserialized: SmallState<str> = bincode::deserialize(&serialized).expect("failed to deserialize");
+        assert_eq!(ss.hash_one("hello"), deserialized.hash_one("hello"));
     }
 
     #[cfg(all(feature = "compile-time-rng", any(not(feature = "runtime-rng"), test)))]
@@ -677,5 +712,63 @@ mod test {
     #[test]
     fn test_with_seeds_const() {
         const _CONST_RANDOM_STATE: RandomState<String> = RandomState::with_seeds(17, 19, 21, 23);
+    }
+
+    #[test]
+    fn test_state_bounds() {
+        fn assert_traits<S: Clone + Send + Sync>() {}
+
+        struct NotCloneOrSend(PhantomData<*const u8>);
+
+        assert_traits::<RandomState<NotCloneOrSend>>();
+        assert_traits::<RandomState<alloc::rc::Rc<str>>>();
+        assert_traits::<RandomState<str>>();
+        assert_traits::<RandomState<[u8]>>();
+
+        assert_traits::<SmallState<NotCloneOrSend>>();
+        assert_traits::<SmallState<alloc::rc::Rc<str>>>();
+        assert_traits::<SmallState<str>>();
+        assert_traits::<SmallState<[u8]>>();
+
+        assert_eq!(core::mem::size_of::<RandomState<()>>(), 32);
+        assert_eq!(core::mem::size_of::<SmallState<()>>(), 8);
+
+        let rs = RandomState::<NotCloneOrSend>::with_seeds(1, 2, 3, 4);
+        let rs_cloned = rs.clone();
+        assert_eq!(rs.hash_one(42_u64), rs_cloned.hash_one(42_u64));
+
+        let ss = SmallState::<NotCloneOrSend>::with_seed(7);
+        let ss_cloned = ss.clone();
+        assert_eq!(ss.hash_one(42_u64), ss_cloned.hash_one(42_u64));
+    }
+
+    #[test]
+    fn test_small_state() {
+        let a = SmallState::<()>::new();
+        let b = SmallState::<()>::new();
+        assert_ne!(a.hash_one(1234_u64), b.hash_one(1234_u64));
+
+        let s1 = SmallState::<String>::with_seed(42);
+        let s2 = SmallState::<String>::with_seed(42);
+        let s3 = SmallState::<str>::with_seed(42);
+        assert_eq!(s1.hash_one("hello"), s2.hash_one("hello"));
+        assert_eq!(s1.hash_one("hello"), s3.hash_one("hello"));
+
+        let mut h1 = s1.build_hasher();
+        let mut h2 = s2.build_hasher();
+        h1.write_u64(99);
+        h2.write_u64(99);
+        assert_eq!(h1.finish(), h2.finish());
+
+        let other = SmallState::<String>::with_seed(43);
+        assert_ne!(s1.hash_one("hello"), other.hash_one("hello"));
+    }
+
+    #[cfg(any(feature = "compile-time-rng", feature = "runtime-rng", feature = "no-rng"))]
+    #[test]
+    fn test_small_state_default() {
+        let a = SmallState::<u64>::default();
+        let b = SmallState::<u64>::default();
+        assert_ne!(a.hash_one(1234_u64), b.hash_one(1234_u64));
     }
 }
