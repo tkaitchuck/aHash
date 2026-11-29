@@ -1,5 +1,5 @@
 use crate::RandomState;
-use std::collections::{hash_set, HashSet};
+use std::collections::{HashSet, hash_set};
 use std::fmt::{self, Debug};
 use std::hash::{BuildHasher, Hash};
 use std::iter::FromIterator;
@@ -40,9 +40,9 @@ where
     }
 }
 
-impl<T> Into<HashSet<T, RandomState<T>>> for AHashSet<T> {
-    fn into(self) -> HashSet<T, RandomState<T>> {
-        self.0
+impl<T> From<AHashSet<T>> for HashSet<T, RandomState<T>> {
+    fn from(set: AHashSet<T>) -> Self {
+        set.0
     }
 }
 
@@ -119,6 +119,7 @@ where
     /// # Examples
     ///
     /// ```
+    /// # #[cfg(any(feature = "compile-time-rng", feature = "runtime-rng", feature = "no-rng"))] {
     /// use ahash::AHashSet;
     ///
     /// let a: AHashSet<_> = vec![1, 2, 3].into_iter().collect();
@@ -133,6 +134,7 @@ where
     ///     i += 1;
     /// }
     /// assert_eq!(i, expected.len());
+    /// # }
     /// ```
     fn bitor(self, rhs: &AHashSet<T, S>) -> AHashSet<T, S> {
         AHashSet(self.0.bitor(&rhs.0))
@@ -151,6 +153,7 @@ where
     /// # Examples
     ///
     /// ```
+    /// # #[cfg(any(feature = "compile-time-rng", feature = "runtime-rng", feature = "no-rng"))] {
     /// use ahash::AHashSet;
     ///
     /// let a: AHashSet<_> = vec![1, 2, 3].into_iter().collect();
@@ -165,6 +168,7 @@ where
     ///     i += 1;
     /// }
     /// assert_eq!(i, expected.len());
+    /// # }
     /// ```
     fn bitand(self, rhs: &AHashSet<T, S>) -> AHashSet<T, S> {
         AHashSet(self.0.bitand(&rhs.0))
@@ -183,6 +187,7 @@ where
     /// # Examples
     ///
     /// ```
+    /// # #[cfg(any(feature = "compile-time-rng", feature = "runtime-rng", feature = "no-rng"))] {
     /// use ahash::AHashSet;
     ///
     /// let a: AHashSet<_> = vec![1, 2, 3].into_iter().collect();
@@ -197,6 +202,7 @@ where
     ///     i += 1;
     /// }
     /// assert_eq!(i, expected.len());
+    /// # }
     /// ```
     fn bitxor(self, rhs: &AHashSet<T, S>) -> AHashSet<T, S> {
         AHashSet(self.0.bitxor(&rhs.0))
@@ -215,6 +221,7 @@ where
     /// # Examples
     ///
     /// ```
+    /// # #[cfg(any(feature = "compile-time-rng", feature = "runtime-rng", feature = "no-rng"))] {
     /// use ahash::AHashSet;
     ///
     /// let a: AHashSet<_> = vec![1, 2, 3].into_iter().collect();
@@ -229,6 +236,7 @@ where
     ///     i += 1;
     /// }
     /// assert_eq!(i, expected.len());
+    /// # }
     /// ```
     fn sub(self, rhs: &AHashSet<T, S>) -> AHashSet<T, S> {
         AHashSet(self.0.sub(&rhs.0))
@@ -265,7 +273,7 @@ impl<'a, T, S> IntoIterator for &'a AHashSet<T, S> {
     type Item = &'a T;
     type IntoIter = hash_set::Iter<'a, T>;
     fn into_iter(self) -> Self::IntoIter {
-        (&self.0).iter()
+        self.0.iter()
     }
 }
 

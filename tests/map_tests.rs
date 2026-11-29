@@ -255,14 +255,14 @@ fn test_lookup_by_borrowed_form() {
 #[test]
 fn test_byte_dist() {
     use pcg_mwc::Mwc256XXA64;
-    use rand::{Rng, SeedableRng};
+    use rand::{RngExt, SeedableRng};
 
     let mut r = Mwc256XXA64::seed_from_u64(0xe786_c22b_119c_1479);
     let mut lowest = 2.541;
     let mut highest = 2.541;
     for _round in 0..100 {
         let mut table: [bool; 256 * 8] = [false; 256 * 8];
-        let hasher = RandomState::<u64>::with_seeds(r.gen(), r.gen(), r.gen(), r.gen());
+        let hasher = RandomState::<u64>::with_seeds(r.random(), r.random(), r.random(), r.random());
         for i in 0..128 {
             let mut keys: [u8; 8] = hasher.hash_one((i as u64) << 30).to_ne_bytes();
             //let mut keys = r.next_u64().to_ne_bytes(); //This is a control to test assert sensitivity.

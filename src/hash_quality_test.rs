@@ -153,7 +153,7 @@ fn assert_each_byte_differs(num: u64, base: u64, alternatives: Vec<u64>) {
         changed_bits |= base ^ alternative
     }
     assert_eq!(
-        core::u64::MAX,
+        u64::MAX,
         changed_bits,
         "Bits changed: {:x} on num: {:?}. base {:x}",
         changed_bits,
@@ -314,7 +314,7 @@ fn test_padding_doesnot_collide<T: Hasher>(hasher: impl Fn() -> T) {
                 let flipped_bits = (value ^ long.finish()).count_ones();
                 assert!(flipped_bits > 10);
             }
-            if string.len() > 0 {
+            if !string.is_empty() {
                 let mut padded = string[1..].to_string();
                 padded.push(c as char);
                 for num in 2..=128 {
@@ -508,7 +508,7 @@ mod fallback_tests {
     fn fallback_length_extension() {
         test_length_extension(|a, b| AHasherStr(AHasher::new_with_keys(a, b)));
         test_length_extension(|a, b| AHasherBytes(AHasher::new_with_keys(a, b)));
-        test_length_extension(|a, b| AHasher::new_with_keys(a, b));
+        test_length_extension(AHasher::new_with_keys);
     }
 
     #[test]
@@ -633,7 +633,7 @@ mod aes_tests {
 
     #[test]
     fn aes_length_extension() {
-        test_length_extension(|a, b| AHasher::test_with_keys(a, b));
+        test_length_extension(AHasher::test_with_keys);
         {
             test_length_extension(|a, b| AHasherStr(AHasher::test_with_keys(a, b)));
             test_length_extension(|a, b| AHasherBytes(AHasher::test_with_keys(a, b)));

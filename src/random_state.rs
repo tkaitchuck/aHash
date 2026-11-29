@@ -24,9 +24,9 @@ use core::sync::atomic;
 use portable_atomic as atomic;
 
 use crate::operations::folded_multiply;
+#[cfg(atomic_cas)]
 use alloc::boxed::Box;
 use atomic::{AtomicUsize, Ordering};
-use core::any::{Any, TypeId};
 use core::fmt;
 use core::hash::BuildHasher;
 use core::hash::Hasher;
@@ -75,16 +75,19 @@ cfg_if::cfg_if! {
             &RAND
         }
     } else if #[cfg(all(feature = "runtime-rng", not(fuzzing)))] {
+        #[cfg(not(atomic_cas))]
+        compile_error!("`runtime-rng` needs atomic compare-and-swap. On this target enable `atomic-polyfill`.");
+
         #[inline]
         fn get_fixed_seeds() -> &'static [[u64; 4]; 2] {
             use crate::convert::Convert;
 
-            static SEEDS: OnceBox<[[u64; 4]; 2]> = OnceBox::new();
+            static SEEDS: crate::once::OnceLock<[[u64; 4]; 2]> = crate::once::OnceLock::new();
 
             SEEDS.get_or_init(|| {
                 let mut result: [u8; 64] = [0; 64];
                 getrandom::fill(&mut result).expect("getrandom::fill() failed.");
-                Box::new(result.convert())
+                result.convert()
             })
         }
     } else if #[cfg(feature = "compile-time-rng")] {
@@ -115,13 +118,18 @@ cfg_if::cfg_if! {
     }
 }
 
-cfg_if::cfg_if! {
-    if #[cfg(not(all(target_arch = "arm", target_os = "none")))] {
-        use once_cell::race::OnceBox;
-
-        static RAND_SOURCE: OnceBox<Box<dyn RandomSource + Send + Sync>> = OnceBox::new();
-    }
+/// The source used by [RandomState::new]: set by [set_random_source], or the default once a [RandomState] is created.
+#[cfg(atomic_cas)]
+enum Source {
+    // Boxed because the default source mixes in its own address, and the heap is randomized separately from the
+    // static `PI_U64X4` that its counter starts from.
+    Default(Box<DefaultRandomSource>),
+    Custom(Box<dyn RandomSource + Send + Sync>),
 }
+
+#[cfg(atomic_cas)]
+static RAND_SOURCE: crate::once::OnceLock<Source> = crate::once::OnceLock::new();
+
 /// A supplier of Randomness used for different hashers.
 /// See [set_random_source].
 ///
@@ -129,10 +137,10 @@ cfg_if::cfg_if! {
 /// In order this is:
 /// 1. OS provided random number generator (available if the `runtime-rng` flag is enabled which it is by default) - This should be very strong.
 /// 2. Strong compile time random numbers used to permute a static "counter". (available if `compile-time-rng` is enabled.
-/// __Enabling this is recommended if `runtime-rng` is not possible__)
+///    __Enabling this is recommended if `runtime-rng` is not possible__)
 /// 3. A static counter that adds the memory address of each [RandomState] created permuted with fixed constants.
-/// (Similar to above but with fixed keys) - This is the weakest option. The strength of this heavily depends on whether or not ASLR is enabled.
-/// (Rust enables ASLR by default)
+///    (Similar to above but with fixed keys) - This is the weakest option. The strength of this heavily depends on whether or not ASLR is enabled.
+///    (Rust enables ASLR by default)
 pub trait RandomSource {
     fn gen_hasher_seed(&self) -> usize;
 }
@@ -142,13 +150,14 @@ struct DefaultRandomSource {
 }
 
 impl DefaultRandomSource {
+    #[cfg(atomic_cas)]
     fn new() -> DefaultRandomSource {
         DefaultRandomSource {
             counter: AtomicUsize::new(&PI_U64X4 as *const _ as usize),
         }
     }
 
-    #[cfg(all(target_arch = "arm", target_os = "none"))]
+    #[cfg(not(atomic_cas))]
     const fn default() -> DefaultRandomSource {
         DefaultRandomSource {
             counter: AtomicUsize::new(PI_U64X4[3] as usize),
@@ -158,7 +167,7 @@ impl DefaultRandomSource {
 
 impl RandomSource for DefaultRandomSource {
     cfg_if::cfg_if! {
-        if #[cfg(all(target_arch = "arm", target_os = "none"))] {
+        if #[cfg(not(atomic_cas))] {
             fn gen_hasher_seed(&self) -> usize {
                 let stack = self as *const _ as usize;
                 let previous = self.counter.load(Ordering::Relaxed);
@@ -176,7 +185,7 @@ impl RandomSource for DefaultRandomSource {
 }
 
 cfg_if::cfg_if! {
-        if #[cfg(all(target_arch = "arm", target_os = "none"))] {
+        if #[cfg(not(atomic_cas))] {
             #[inline]
             fn get_src() -> &'static dyn RandomSource {
                 static RAND_SOURCE: DefaultRandomSource = DefaultRandomSource::default();
@@ -191,14 +200,20 @@ cfg_if::cfg_if! {
             /// The source of randomness can only be set once, and must be set before the first RandomState is created.
             /// If the source has already been specified `Err` is returned with a `bool` indicating if the set failed because
             /// method was previously invoked (true) or if the default source is already being used (false).
-            #[cfg(not(all(target_arch = "arm", target_os = "none")))]
+            ///
+            /// This is not available on targets without atomic compare-and-swap, unless `atomic-polyfill` is enabled.
             pub fn set_random_source(source: impl RandomSource + Send + Sync + 'static) -> Result<(), bool> {
-                RAND_SOURCE.set(Box::new(Box::new(source))).map_err(|s| s.as_ref().type_id() != TypeId::of::<&DefaultRandomSource>())
+                RAND_SOURCE
+                    .set(Source::Custom(Box::new(source)))
+                    .map_err(|_| matches!(RAND_SOURCE.get(), Some(Source::Custom(_))))
             }
 
             #[inline]
             fn get_src() -> &'static dyn RandomSource {
-                RAND_SOURCE.get_or_init(|| Box::new(Box::new(DefaultRandomSource::new()))).as_ref()
+                match RAND_SOURCE.get_or_init(|| Source::Default(Box::new(DefaultRandomSource::new()))) {
+                    Source::Default(source) => source.as_ref(),
+                    Source::Custom(source) => source.as_ref(),
+                }
             }
         }
 }
@@ -484,7 +499,7 @@ impl<T: ?Sized> BuildHasher for RandomState<T> {
         feature = "std",
         doc = r##" # Examples
 ```
-        use ahash::{AHasher, RandomState};
+        use ahash::RandomState;
         use std::hash::{Hasher, BuildHasher};
     
         let build_hasher = RandomState::<u32>::new();
@@ -568,7 +583,7 @@ impl<T: ?Sized> BuildHasher for SmallState<T> {
         feature = "std",
         doc = r##" # Examples
 ```
-        use ahash::{AHasher, SmallState};
+        use ahash::SmallState;
         use std::hash::{Hasher, BuildHasher};
 
         let build_hasher = SmallState::<u32>::new();
@@ -657,13 +672,13 @@ mod test {
         assert_ne!(PI_U64X4, get_fixed_seeds()[0]);
     }
 
-    #[cfg(all(feature = "serde"))]
+    #[cfg(feature = "serde")]
     #[test]
     fn test_serialize() {
         let rs = RandomState::<u64>::new();
 
-        let serialized = bincode::serialize(&rs).expect("failed to serialize");
-        let deserialized: RandomState<u64> = bincode::deserialize(&serialized).expect("failed to deserialize");
+        let serialized = serde_json::to_string(&rs).expect("failed to serialize");
+        let deserialized: RandomState<u64> = serde_json::from_str(&serialized).expect("failed to deserialize");
 
         assert_eq!(rs.k0, deserialized.k0);
         assert_eq!(rs.k1, deserialized.k1);
@@ -674,27 +689,40 @@ mod test {
         // The type parameter does not need to be serializable itself.
         struct NotSerializable;
         let rs = RandomState::<NotSerializable>::with_seeds(1, 2, 3, 4);
-        let serialized = bincode::serialize(&rs).expect("failed to serialize");
+        let serialized = serde_json::to_string(&rs).expect("failed to serialize");
         let deserialized: RandomState<NotSerializable> =
-            bincode::deserialize(&serialized).expect("failed to deserialize");
+            serde_json::from_str(&serialized).expect("failed to deserialize");
         assert_eq!(rs.k0, deserialized.k0);
 
         let ss = SmallState::<u64>::new();
-        let serialized = bincode::serialize(&ss).expect("failed to serialize");
-        let deserialized: SmallState<u64> = bincode::deserialize(&serialized).expect("failed to deserialize");
+        let serialized = serde_json::to_string(&ss).expect("failed to serialize");
+        let deserialized: SmallState<u64> = serde_json::from_str(&serialized).expect("failed to deserialize");
         assert_eq!(ss.key, deserialized.key);
         assert_eq!(ss.hash_one(1234_u64), deserialized.hash_one(1234_u64));
 
         let ss = SmallState::<NotSerializable>::with_seed(42);
-        let serialized = bincode::serialize(&ss).expect("failed to serialize");
+        let serialized = serde_json::to_string(&ss).expect("failed to serialize");
         let deserialized: SmallState<NotSerializable> =
-            bincode::deserialize(&serialized).expect("failed to deserialize");
+            serde_json::from_str(&serialized).expect("failed to deserialize");
         assert_eq!(ss.key, deserialized.key);
 
         let ss = SmallState::<str>::with_seed(42);
-        let serialized = bincode::serialize(&ss).expect("failed to serialize");
-        let deserialized: SmallState<str> = bincode::deserialize(&serialized).expect("failed to deserialize");
+        let serialized = serde_json::to_string(&ss).expect("failed to serialize");
+        let deserialized: SmallState<str> = serde_json::from_str(&serialized).expect("failed to deserialize");
         assert_eq!(ss.hash_one("hello"), deserialized.hash_one("hello"));
+    }
+
+    #[cfg(atomic_cas)]
+    #[test]
+    fn set_random_source_fails_once_the_default_is_in_use() {
+        struct Zero;
+        impl RandomSource for Zero {
+            fn gen_hasher_seed(&self) -> usize {
+                0
+            }
+        }
+        RandomState::<u64>::new();
+        assert_eq!(set_random_source(Zero), Err(false));
     }
 
     #[cfg(all(feature = "compile-time-rng", any(not(feature = "runtime-rng"), test)))]

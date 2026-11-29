@@ -22,7 +22,7 @@
 AHash provides an implementation of the [Hasher] trait.
 To construct a HashMap using aHash as its hasher do the following:
 ```
-use ahash::{AHasher, RandomState};
+use ahash::RandomState;
 use std::collections::HashMap;
 
 let mut map: HashMap<i32, i32, RandomState<i32>> = HashMap::default();
@@ -53,7 +53,7 @@ It is also possible to instantiate [RandomState] directly:
 use ahash::HashMap;
 use ahash::RandomState;
 
-let mut m = HashMap::with_hasher(RandomState::with_seed(42));
+let mut m = HashMap::with_hasher(RandomState::<i32>::with_seed(42));
  # m.insert(1, 2);
 ```
 Or for uses besides a hashhmap:
@@ -92,6 +92,7 @@ map.insert(12, 34);
 ```
 Note the import of [HashMapExt]. This is needed for the constructor.
 
+[Hasher]: core::hash::Hasher
 "##
 )]
 #![deny(clippy::correctness, clippy::complexity, clippy::perf)]
@@ -126,10 +127,10 @@ cfg_if::cfg_if! {
 
         /// [Hasher]: std::hash::Hasher
         /// [HashMap]: std::collections::HashMap
-        /// Type alias for [HashMap]<K, V, ahash::RandomState>
+        /// Type alias for [HashMap]`<K, V, ahash::RandomState<K>>`
         pub type HashMap<K, V> = std::collections::HashMap<K, V, crate::RandomState<K>>;
 
-        /// Type alias for [HashSet]<K, ahash::RandomState>
+        /// Type alias for [HashSet]`<K, ahash::RandomState<K>>`
         pub type HashSet<K> = std::collections::HashSet<K, crate::RandomState<K>>;
     }
 }
@@ -139,6 +140,9 @@ mod aes_hash_test;
 #[cfg(test)]
 mod hash_quality_test;
 
+// Used by `set_random_source` and the `runtime-rng` seeds. It needs atomic compare-and-swap.
+#[cfg(atomic_cas)]
+mod once;
 mod operations;
 pub mod random_state;
 mod specialize;
@@ -207,7 +211,7 @@ where
 /// # Example
 /// ```
 /// use std::hash::BuildHasherDefault;
-/// use ahash::{AHasher, RandomState};
+/// use ahash::AHasher;
 /// use std::collections::HashMap;
 ///
 /// let mut map: HashMap<i32, i32, BuildHasherDefault<AHasher>> = HashMap::default();
@@ -338,6 +342,8 @@ mod test {
         let _ = AHasher::new_with_keys(1234, 5678);
     }
 
+    // The borrows are the point: references must hash the same as the value.
+    #[allow(clippy::needless_borrows_for_generic_args)]
     #[test]
     fn test_specialize_reference_hash() {
         let hasher_build = RandomState::<u64>::with_seeds(0, 0, 0, 0);

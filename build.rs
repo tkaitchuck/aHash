@@ -16,6 +16,13 @@ fn main() {
     {
         println!("cargo:rustc-cfg=folded_multiply");
     }
+    // `atomic_cas` is set when pointer sized atomic compare-and-swap is available, natively or from `portable-atomic`.
+    // Without it there is no `set_random_source`, and `RandomState::new` uses a counter with only atomic loads and stores.
+    println!("cargo:rustc-check-cfg=cfg(atomic_cas)");
+    let has_atomic = env::var("CARGO_CFG_TARGET_HAS_ATOMIC").unwrap_or_default();
+    if has_atomic.split(',').any(|width| width == "ptr") || env::var_os("CARGO_FEATURE_ATOMIC_POLYFILL").is_some() {
+        println!("cargo:rustc-cfg=atomic_cas");
+    }
     let features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
     let enabled = |feature: &str| features.split(',').any(|f| f == feature);
     // `aes_hash` is set when the AES hasher is used, so this is the only place that decides it. The ARM intrinsics
@@ -32,14 +39,9 @@ fn main() {
     if aes_hash {
         println!("cargo:rustc-cfg=aes_hash");
     }
-    // The 256 bit AES instructions can be used if they are enabled and the compiler is new enough to have them.
+    // The 256 bit AES instructions can be used if they are enabled.
     println!("cargo:rustc-check-cfg=cfg(vaes)");
-    if aes_hash
-        && arch == "x86_64"
-        && enabled("vaes")
-        && enabled("avx2")
-        && version_check::is_min_version("1.89.0") == Some(true)
-    {
+    if aes_hash && arch == "x86_64" && enabled("vaes") && enabled("avx2") {
         println!("cargo:rustc-cfg=vaes");
     }
 }

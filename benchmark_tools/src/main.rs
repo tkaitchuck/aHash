@@ -27,7 +27,8 @@ fn main() {
 
     //Given a previously captured set of hashed data, time how long it takes using a different algorithm.
     let file = File::open("hash_output-295253").unwrap();
-    let rand = ahash::RandomState::new();
+    // The captured data mixes types, so this uses the generic algorithm.
+    let rand = ahash::RandomState::<()>::new();
     let start_time = SystemTime::now();
     let result = test_hasher(file, rand).unwrap();
     println!("Completed after {:?} with result: {:x}", SystemTime::now().duration_since(start_time).unwrap(), result)

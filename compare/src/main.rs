@@ -6,8 +6,7 @@ use pcg_mwc::Mwc256XXA64;
 use ahash::RandomState;
 use std::io::BufWriter;
 use std::path::Path;
-use rand_core::SeedableRng;
-use rand::Rng;
+use rand::{RngExt, SeedableRng};
 use std::time::Instant;
 
 
@@ -17,7 +16,7 @@ fn main() -> Result<(), Error> {
     let path = Path::new("hash_output");
 
     let mut file = BufWriter::new(File::create(path)?);
-    let hasher = RandomState::<u64>::with_seeds(r.gen(), r.gen(), r.gen(), r.gen());
+    let hasher = RandomState::<u64>::with_seeds(r.random(), r.random(), r.random(), r.random());
     let start = Instant::now();
     let mut sum: u64 = 0;
     for i in 0..i32::MAX {

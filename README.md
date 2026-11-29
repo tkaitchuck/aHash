@@ -52,7 +52,7 @@ as its hasher do the following:
 use ahash::RandomState;
 use std::collections::HashMap;
 
-let mut map: HashMap<i32, i32, RandomState> = HashMap::default();
+let mut map: HashMap<i32, i32, RandomState<i32>> = HashMap::default();
 map.insert(12, 34);
 ```
 For convenience, wrappers called `AHashMap` and `AHashSet` are also provided.
@@ -85,14 +85,15 @@ This allows for DOS resistance even if there is no random number generator avail
 This makes the binary non-deterministic. (If non-determinism is a problem see [constrandom's documentation](https://github.com/tkaitchuck/constrandom#deterministic-builds))
 * `no-rng`: Do not use any random number generator, at compile time or at runtime. Unless the application supplies seeds, the keys are then
 fixed constants combined with memory addresses, which is weak. This does nothing if `runtime-rng` or `compile-time-rng` is enabled.
-* `atomic-polyfill`: For targets which lack `core::sync::atomic::AtomicUsize`. This uses the `portable-atomic` crate in its place.
+* `atomic-polyfill`: For targets without atomic compare-and-swap, such as `thumbv6m` and `riscv32imc`. aHash builds on them without
+this feature, but `set_random_source` and `runtime-rng` need compare-and-swap. This feature gets it from the `portable-atomic` crate,
+which on these targets also needs its `critical-section` feature or the `portable_atomic_unsafe_assume_single_core` cfg
+(see [its documentation](https://docs.rs/portable-atomic)).
 * `nightly-arm-aes`: To use AES instructions on 32-bit ARM, which requires nightly. This is not needed on AArch64.
 
 If both `runtime-rng` and `compile-time-rng` are enabled the `runtime-rng` will take precedence and `compile-time-rng` will do nothing.
 If neither flag is set, seeds can be supplied by the application. [Multiple apis](https://docs.rs/ahash/latest/ahash/random_state/struct.RandomState.html)
 are available to do this.
-
-`RandomState<T>` hashes strings and byte vectors faster when `T` is one of them, on any compiler. This needs no flag.
 
 ## Comparison with other hashers
 

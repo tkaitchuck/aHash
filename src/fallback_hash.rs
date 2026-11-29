@@ -1,13 +1,13 @@
+use crate::RandomState;
 use crate::convert::*;
+use crate::operations::MULTIPLE;
 use crate::operations::add_by_64s;
 use crate::operations::folded_multiply;
 use crate::operations::multiply_halves;
 use crate::operations::read_small;
 use crate::operations::xor;
-use crate::operations::MULTIPLE;
 #[cfg(test)]
 use crate::random_state::PI_U128X2;
-use crate::RandomState;
 use core::hash::Hasher;
 
 /// How far `combine` rotates the word of the buffer which the high half was added to.
@@ -180,7 +180,7 @@ impl AHasher {
             } else {
                 [u64::from(input.read_u16().0), u64::from(input[input.len() - 1])]
             }
-        } else if input.len() > 0 {
+        } else if !input.is_empty() {
             [u64::from(input[0]), u64::from(input[0])]
         } else {
             [0, 0]

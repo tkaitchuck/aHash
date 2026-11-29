@@ -1,7 +1,7 @@
+use crate::RandomState;
 use crate::convert::*;
 use crate::operations::*;
 use crate::random_state::PI_U128X2;
-use crate::RandomState;
 use core::hash::Hasher;
 
 /// A `Hasher` for hashing an arbitrary stream of bytes.
@@ -32,8 +32,8 @@ pub struct AHasher {
 impl AHasher {
     /// Creates a new hasher keyed to the provided keys.
     ///
-    /// Normally hashers are created via `AHasher::default()` for fixed keys or `RandomState::new()` for randomly
-    /// generated keys and `RandomState::with_seeds(a,b)` for seeds that are set and can be reused. All of these work at
+    /// Normally hashers are created via `AHasher::default()` for fixed keys or `RandomState::<T>::new()` for randomly
+    /// generated keys and `RandomState::<T>::with_seeds(k0, k1, k2, k3)` for seeds that are set and can be reused. All of these work at
     /// map creation time (and hence don't have any overhead on a per-item basis).
     ///
     /// This method directly creates the hasher instance and performs no transformation on the provided seeds. This may
@@ -413,10 +413,9 @@ impl Hasher for AHasherBytes {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::RandomState;
     use crate::convert::Convert;
     use crate::operations::aesenc;
-    use crate::RandomState;
     use std::hash::{BuildHasher, Hasher};
     #[test]
     fn test_sanity() {
@@ -431,6 +430,7 @@ mod tests {
     #[cfg(feature = "compile-time-rng")]
     #[test]
     fn test_builder() {
+        use super::AHasher;
         use std::collections::HashMap;
         use std::hash::BuildHasherDefault;
 
@@ -441,6 +441,7 @@ mod tests {
     #[cfg(feature = "compile-time-rng")]
     #[test]
     fn test_default() {
+        use super::AHasher;
         let hasher_a = AHasher::default();
         let a_echo: [u64; 2] = hasher_a.echo.convert();
         let a_sum: [u64; 2] = hasher_a.sum.convert();

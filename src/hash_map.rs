@@ -1,6 +1,6 @@
 use std::borrow::Borrow;
 use std::collections::hash_map::{IntoKeys, IntoValues};
-use std::collections::{hash_map, HashMap};
+use std::collections::{HashMap, hash_map};
 use std::fmt::{self, Debug};
 use std::hash::{BuildHasher, Hash};
 use std::iter::FromIterator;
@@ -44,9 +44,9 @@ where
     }
 }
 
-impl<K, V> Into<HashMap<K, V, crate::RandomState<K>>> for AHashMap<K, V> {
-    fn into(self) -> HashMap<K, V, crate::RandomState<K>> {
-        self.0
+impl<K, V> From<AHashMap<K, V>> for HashMap<K, V, crate::RandomState<K>> {
+    fn from(map: AHashMap<K, V>) -> Self {
+        map.0
     }
 }
 
@@ -95,18 +95,18 @@ where
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use ahash::AHashMap;
     ///
-    /// let mut map = HashMap::new();
+    /// let mut map = AHashMap::new();
     /// map.insert(1, "a");
     /// assert_eq!(map.get(&1), Some(&"a"));
     /// assert_eq!(map.get(&2), None);
     /// ```
     #[inline]
-    pub fn get<Q: ?Sized>(&self, k: &Q) -> Option<&V>
+    pub fn get<Q>(&self, k: &Q) -> Option<&V>
     where
         K: Borrow<Q>,
-        Q: Hash + Eq,
+        Q: Hash + Eq + ?Sized,
     {
         self.0.get(k)
     }
@@ -120,18 +120,18 @@ where
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use ahash::AHashMap;
     ///
-    /// let mut map = HashMap::new();
+    /// let mut map = AHashMap::new();
     /// map.insert(1, "a");
     /// assert_eq!(map.get_key_value(&1), Some((&1, &"a")));
     /// assert_eq!(map.get_key_value(&2), None);
     /// ```
     #[inline]
-    pub fn get_key_value<Q: ?Sized>(&self, k: &Q) -> Option<(&K, &V)>
+    pub fn get_key_value<Q>(&self, k: &Q) -> Option<(&K, &V)>
     where
         K: Borrow<Q>,
-        Q: Hash + Eq,
+        Q: Hash + Eq + ?Sized,
     {
         self.0.get_key_value(k)
     }
@@ -145,9 +145,9 @@ where
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use ahash::AHashMap;
     ///
-    /// let mut map = HashMap::new();
+    /// let mut map = AHashMap::new();
     /// map.insert(1, "a");
     /// if let Some(x) = map.get_mut(&1) {
     ///     *x = "b";
@@ -155,10 +155,10 @@ where
     /// assert_eq!(map[&1], "b");
     /// ```
     #[inline]
-    pub fn get_mut<Q: ?Sized>(&mut self, k: &Q) -> Option<&mut V>
+    pub fn get_mut<Q>(&mut self, k: &Q) -> Option<&mut V>
     where
         K: Borrow<Q>,
-        Q: Hash + Eq,
+        Q: Hash + Eq + ?Sized,
     {
         self.0.get_mut(k)
     }
@@ -175,9 +175,9 @@ where
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use ahash::AHashMap;
     ///
-    /// let mut map = HashMap::new();
+    /// let mut map = AHashMap::new();
     /// assert_eq!(map.insert(37, "a"), None);
     /// assert_eq!(map.is_empty(), false);
     ///
@@ -197,9 +197,9 @@ where
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use ahash::AHashMap;
     ///
-    /// let map = HashMap::from([
+    /// let map = AHashMap::from([
     ///     ("a", 1),
     ///     ("b", 2),
     ///     ("c", 3),
@@ -228,9 +228,9 @@ where
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use ahash::AHashMap;
     ///
-    /// let map = HashMap::from([
+    /// let map = AHashMap::from([
     ///     ("a", 1),
     ///     ("b", 2),
     ///     ("c", 3),
@@ -262,18 +262,18 @@ where
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use ahash::AHashMap;
     ///
-    /// let mut map = HashMap::new();
+    /// let mut map = AHashMap::new();
     /// map.insert(1, "a");
     /// assert_eq!(map.remove(&1), Some("a"));
     /// assert_eq!(map.remove(&1), None);
     /// ```
     #[inline]
-    pub fn remove<Q: ?Sized>(&mut self, k: &Q) -> Option<V>
+    pub fn remove<Q>(&mut self, k: &Q) -> Option<V>
     where
         K: Borrow<Q>,
-        Q: Hash + Eq,
+        Q: Hash + Eq + ?Sized,
     {
         self.0.remove(k)
     }
@@ -367,7 +367,7 @@ impl<'a, K, V, S> IntoIterator for &'a AHashMap<K, V, S> {
     type Item = (&'a K, &'a V);
     type IntoIter = hash_map::Iter<'a, K, V>;
     fn into_iter(self) -> Self::IntoIter {
-        (&self.0).iter()
+        self.0.iter()
     }
 }
 
@@ -375,7 +375,7 @@ impl<'a, K, V, S> IntoIterator for &'a mut AHashMap<K, V, S> {
     type Item = (&'a K, &'a mut V);
     type IntoIter = hash_map::IterMut<'a, K, V>;
     fn into_iter(self) -> Self::IntoIter {
-        (&mut self.0).iter_mut()
+        self.0.iter_mut()
     }
 }
 

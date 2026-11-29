@@ -3,11 +3,11 @@
 //! The choice compares `TypeId`s, which are constants, so it folds away wherever `hash_one` is inlined: Each caller
 //! is left with only the hasher for its type.
 
+use crate::RandomState;
 #[cfg(aes_hash)]
 use crate::aes_hash::{AHasherBytes, AHasherStr};
 #[cfg(not(aes_hash))]
 use crate::fallback_hash::{AHasherBytes, AHasherStr};
-use crate::RandomState;
 use core::any::TypeId;
 use core::hash::{BuildHasher, Hash, Hasher};
 use core::marker::PhantomData;
@@ -77,6 +77,8 @@ fn is_bytes_like<T: ?Sized>() -> bool {
     is::<T, [u8]>() || is::<T, Vec<u8>>() || is::<T, &'static [u8]>() || is::<T, Box<[u8]>>() || is::<T, Rc<[u8]>>()
 }
 
+// Not `state.hash_one(value)`: `RandomState::hash_one` dispatches here, so that would recurse.
+#[allow(clippy::manual_hash_one)]
 #[inline(always)]
 fn hash_generic<T: ?Sized, V: Hash + ?Sized>(state: &RandomState<T>, value: &V) -> u64 {
     let mut hasher = state.build_hasher();
