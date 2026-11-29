@@ -5,6 +5,7 @@ use crate::operations::add_by_64s;
 use crate::operations::folded_multiply;
 use crate::operations::multiply_halves;
 use crate::operations::read_small;
+use crate::operations::stored_whole;
 use crate::operations::xor;
 #[cfg(test)]
 use crate::random_state::PI_U128X2;
@@ -46,8 +47,9 @@ pub struct AHasher {
 /// key with a constant: Given the same key twice, an xor of the two would leave only the constants.
 #[inline(always)]
 fn increments(buffer: [u64; 2], keys: [u64; 2]) -> [u64; 2] {
-    let sum: [u64; 2] = add_by_64s(buffer.convert(), keys.convert()).convert();
-    [sum[0] | 1, sum[1] | 1]
+    // (In words, not vectors: A vector made from the buffer would make it held as one, so that it went between vector
+    // and general registers wherever the paths of `write` join.)
+    [buffer[0].wrapping_add(keys[0]) | 1, buffer[1].wrapping_add(keys[1]) | 1]
 }
 
 impl AHasher {
@@ -256,7 +258,10 @@ impl Hasher for AHasher {
             };
             self.hash_in(value.convert());
         } else {
-            let (low, high) = write_over_16(self.buffer[0], self.buffer[1], &mut self.keys, &self.increments, input);
+            // (Copies, so that the hasher's own address is not taken: Then it stays in registers on the other paths.)
+            let (mut keys, increments) = (stored_whole(self.keys), stored_whole(self.increments));
+            let (low, high) = write_over_16(self.buffer[0], self.buffer[1], &mut keys, &increments, input);
+            self.keys = keys;
             self.buffer = [low, high];
         }
     }
@@ -419,13 +424,9 @@ impl Hasher for AHasherBytes {
             if bytes.len() <= 16 {
                 hasher.hash_in([bytes.read_u64().0, bytes.read_last_u64()].convert())
             } else {
-                let (low, high) = write_data_over_16(
-                    hasher.buffer[0],
-                    hasher.buffer[1],
-                    &mut hasher.keys,
-                    &hasher.increments,
-                    bytes,
-                );
+                let (mut keys, increments) = (stored_whole(hasher.keys), stored_whole(hasher.increments));
+                let (low, high) = write_data_over_16(hasher.buffer[0], hasher.buffer[1], &mut keys, &increments, bytes);
+                hasher.keys = keys;
                 hasher.buffer = [low, high];
             }
         } else {

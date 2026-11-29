@@ -46,6 +46,8 @@ jobs:
         run: cargo check --features serde
       - name: test serde
         run: cargo test --features serde
+      - name: check map lookups hash inline
+        run: python3 inline_check/check.py
   linux_arm7:
     name: Linux ARMv7
     runs-on: ubuntu-latest
