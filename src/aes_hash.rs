@@ -95,7 +95,13 @@ impl AHasher {
     /// of one repeated byte (whose blocks within a path do not depend on the length) then collide.
     #[inline(always)]
     pub(crate) fn add_length(&mut self, length: usize) {
-        self.lengths = folded_multiply(self.lengths ^ length as u64, MULTIPLE);
+        self.add_length_by(length, MULTIPLE)
+    }
+
+    /// [Self::add_length] with the multiplier given.
+    #[inline(always)]
+    fn add_length_by(&mut self, length: usize, multiple: u64) {
+        self.lengths = folded_multiply(self.lengths ^ length as u64, multiple);
     }
 
     /// The data step of `write`: The bytes, whose length [Self::add_length] has taken.
@@ -295,9 +301,10 @@ impl Hasher for AHasher {
 /// `str`, such as `String` or `&str`.
 ///
 /// A `str` hashes as a `write` of its bytes and then `write_u8(0xff)`, which tells the end of one string from the
-/// start of the next. A string alone in the hash needs no such mark, so `write_u8(0xff)` is dropped. Every other call
-/// goes into the hash as the generic hasher takes it. So a value that is not a string still gets a hash in which all
-/// its parts count, except a `u8` of `0xff`.
+/// start of the next. A string alone in the hash needs no such mark, so `write_u8(0xff)` is dropped.
+///
+/// This is for values that hash the same as a `str`. For any other value it promises only not to panic. (See
+/// [RandomState].)
 pub(crate) struct AHasherStr(pub AHasher);
 
 impl Hasher for AHasherStr {
@@ -344,55 +351,77 @@ impl Hasher for AHasherStr {
     }
 }
 
+/// The multiplier of [AHasherBytes]' length step for a `write` that no `write_usize` announced. (Not [MULTIPLE], so that
+/// no `usize` is the same step.)
+const UNANNOUNCED_MULTIPLE: u64 = 0xC2B2_AE3D_27D4_EB4F;
+
 /// The hasher for byte slices: [RandomState](crate::RandomState)`<T>::hash_one` for a `T` whose `Hash` is that of
 /// `[u8]`, such as `Vec<u8>` or `&[u8]`.
 ///
 /// A slice hashes as `write_usize` of its length and then a `write` of its bytes. `write` takes the length of its
-/// bytes anyway, so here `write_usize` does that step, [AHasher::add_length], and `write` only the rest. The hash of a
-/// slice is then [AHasherStr]'s hash of the same bytes. Every other call goes into the hash as the generic hasher
-/// takes it. So a value that is not a slice still gets a hash in which all its parts count, except that its `usize`s
-/// are taken as lengths, and some sets of them collide.
-pub(crate) struct AHasherBytes(pub AHasher);
+/// bytes anyway, so here `write_usize` does that step, [AHasher::add_length], and a `write` of that length only the
+/// rest. The hash of a slice is then [AHasherStr]'s hash of the same bytes.
+///
+/// This is for values that hash the same as a `[u8]`. For any other value it promises only not to panic. (See
+/// [RandomState].)
+pub(crate) struct AHasherBytes {
+    hasher: AHasher,
+    /// The last `write_usize`, until the next `write`.
+    length: Option<usize>,
+}
+
+impl AHasherBytes {
+    #[inline(always)]
+    pub(crate) fn new(hasher: AHasher) -> Self {
+        AHasherBytes { hasher, length: None }
+    }
+}
 
 impl Hasher for AHasherBytes {
     #[inline]
     fn finish(&self) -> u64 {
-        self.0.finish()
+        self.hasher.finish()
     }
 
     #[inline]
     fn write(&mut self, bytes: &[u8]) {
-        self.0.write_data(bytes)
+        // (The data first: In the other order LLVM can keep an extra copy of the state in a loop.)
+        self.hasher.write_data(bytes);
+        if self.length != Some(bytes.len()) {
+            self.hasher.add_length_by(bytes.len(), UNANNOUNCED_MULTIPLE);
+        }
+        self.length = None;
     }
 
     #[inline]
     fn write_u8(&mut self, i: u8) {
-        self.0.write_u8(i)
+        self.hasher.write_u8(i)
     }
 
     #[inline]
     fn write_u16(&mut self, i: u16) {
-        self.0.write_u16(i)
+        self.hasher.write_u16(i)
     }
 
     #[inline]
     fn write_u32(&mut self, i: u32) {
-        self.0.write_u32(i)
+        self.hasher.write_u32(i)
     }
 
     #[inline]
     fn write_u64(&mut self, i: u64) {
-        self.0.write_u64(i)
+        self.hasher.write_u64(i)
     }
 
     #[inline]
     fn write_u128(&mut self, i: u128) {
-        self.0.write_u128(i)
+        self.hasher.write_u128(i)
     }
 
     #[inline]
     fn write_usize(&mut self, i: usize) {
-        self.0.add_length(i)
+        self.hasher.add_length(i);
+        self.length = Some(i);
     }
 }
 

@@ -108,7 +108,7 @@ impl<T: ?Sized> RandomState<T> {
 
     #[inline(always)]
     fn hash_as_bytes<V: Hash + ?Sized>(&self, value: &V) -> u64 {
-        let mut hasher = AHasherBytes(self.build_hasher());
+        let mut hasher = AHasherBytes::new(self.build_hasher());
         value.hash(&mut hasher);
         hasher.finish()
     }
@@ -246,8 +246,23 @@ mod test {
         strings
     }
 
-    /// The hashers for strings and byte slices take in every part of a value that is not like their type, apart
-    /// from the calls they drop.
+    /// A `Hash` which writes a `usize` only if there is one, and its bytes without their length.
+    struct MaybeSized {
+        size: Option<usize>,
+        data: Vec<u8>,
+    }
+
+    impl Hash for MaybeSized {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            if let Some(size) = self.size {
+                state.write_usize(size);
+            }
+            state.write(&self.data);
+        }
+    }
+
+    /// Values that do not hash the same as the type of the state still get distinct hashes. (Not a promise:
+    /// [RandomState] makes none for them but that they do not panic.)
     #[test]
     fn test_other_values_are_separated() {
         let strings = state::<String>();
@@ -273,6 +288,41 @@ mod test {
         );
         assert_distinct(&bytes, (0..200_u32).map(|n| (0..n).collect::<Vec<u32>>()), "[u32]");
         assert_distinct(&bytes, (0..=255_u8).map(|n| (b"some bytes", n)), "(bytes, u8)");
+        // `usize`s that are not lengths, and text that comes without one.
+        let sizes = || (0..40_usize).chain([1 << 20, usize::MAX]);
+        let size_pairs = || sizes().flat_map(|a| sizes().map(move |b| (a, b)));
+        assert_distinct(&bytes, size_pairs(), "(usize, usize)");
+        assert_distinct(&bytes, size_pairs().map(|(a, b)| (a, 7_u64, b)), "(usize, u64, usize)");
+        let repeated = || (0..40).map(|n| "a".repeat(n));
+        assert_distinct(&bytes, repeated(), "repeated text");
+        assert_distinct(
+            &bytes,
+            sizes().flat_map(|n| repeated().map(move |s| (n, s))),
+            "(usize, str)",
+        );
+        assert_distinct(
+            &bytes,
+            repeated().flat_map(|a| repeated().map(move |b| [a.clone(), b])),
+            "[str; 2]",
+        );
+        // A `usize` which happens to be the length of what follows it is still a value.
+        let sized = |n: usize, with: bool| MaybeSized {
+            size: with.then_some(n),
+            data: vec![b'a'; n],
+        };
+        assert_distinct(
+            &bytes,
+            (0..40).flat_map(|n| [sized(n, false), sized(n, true)]),
+            "MaybeSized",
+        );
+        let texts = ["", "a", "a\0\0\0", "aa\0\0"];
+        assert_distinct(
+            &bytes,
+            sizes()
+                .flat_map(|n| texts.map(|t| [None, Some(0_usize), Some(1)].map(|o| (n, t, o))))
+                .flatten(),
+            "(usize, str, Option<usize>)",
+        );
         assert_distinct(&bytes, (0..1000_u64).map(|n| (n, b"a")), "(u64, bytes)");
         assert_distinct(
             &bytes,
