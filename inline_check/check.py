@@ -4,12 +4,17 @@
 usage: check.py [PROFILE...]   (default: release lto)
 
 Builds this crate (src/main.rs: std and hashbrown maps with integer, tuple, string and byte keys, each used from several
-functions) with each cargo profile, then follows every call reachable from each site in the binary. A site fails if it
-reaches any ahash function other than ALLOWED. Calling the map's own lookup is fine: that call costs no latency, and the
-hash is inside it. A call inside the hasher is not: its state goes through memory.
+functions) with each cargo profile, then follows every reference to a function, from each site, in the binary. A site
+fails if it reaches any ahash function other than ALLOWED. Calling the map's own lookup is fine: that call costs no
+latency, and the hash is inside it. A call inside the hasher is not: its state goes through memory.
 
-RUSTFLAGS defaults to `-C target-cpu=native`. Needs x86_64 and GNU objdump.
+An indirect call can only reach a function whose address is taken, so those must not reach ahash either. (This covers
+growing a map, where hashbrown calls the hasher through a `dyn Fn`.)
+
+RUSTFLAGS defaults to `-C target-cpu=native`. Which hasher that selects is printed: native normally has AES, and
+`-C target-cpu=x86-64` checks the fallback. Needs x86_64 and GNU objdump.
 """
+import bisect
 import os
 import re
 import subprocess
@@ -19,7 +24,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # The fallback hasher's code for more than 16 bytes, outlined on purpose: Inlined, it would make every string
 # hash too big to inline.
-ALLOWED = {"ahash::fallback_hash::write_over_16", "ahash::fallback_hash::write_data_over_16"}
+ALLOWED = {"ahash::fallback_hash::write_over_16"}
+
+# A call, or a jump of any kind, to a fixed address.
+BRANCH = re.compile(r"(?:(?:bnd|notrack|data16|rex\S*|lock|addr32) )*(?:call|j[a-z]+)\s+([0-9a-f]+)\b")
+# The address an instruction refers to relative to its own.
+RELATIVE = re.compile(r"\(%rip\).*# ([0-9a-f]+)")
 
 
 def build(profile):
@@ -30,46 +40,54 @@ def build(profile):
     return os.path.join(target, "release" if profile == "release" else profile, "inline_check")
 
 
-def disassemble(binary):
-    """Returns ({address: name}, {address: [instruction]}), resolving calls through the GOT to their targets."""
-    got = {}
-    for line in subprocess.run(["objdump", "-R", binary], capture_output=True, text=True, check=True).stdout.split("\n"):
-        m = re.match(r"^([0-9a-f]+)\s+R_X86_64_\w+\s+(\S+)", line)
-        if m:
-            target = re.match(r"\*ABS\*\+0x([0-9a-f]+)$", m.group(2))
-            got[int(m.group(1), 16)] = int(target.group(1), 16) if target else m.group(2)
-    names, code, current = {}, {}, None
-    dis = subprocess.run(["objdump", "-d", "-C", "--no-show-raw-insn", binary], capture_output=True, text=True, check=True)
-    for line in dis.stdout.split("\n"):
-        m = re.match(r"^([0-9a-f]+) <(.*)>:$", line)
-        if m:
-            current = int(m.group(1), 16)
-            names[current] = re.sub(r"::h[0-9a-f]{16}$", "", m.group(2))
-            code[current] = []
-        elif current is not None and re.match(r"^\s+[0-9a-f]+:\t", line):
-            code[current].append(line.split("\t", 1)[1].strip())
-    return names, code, got
+def objdump(*args):
+    return subprocess.run(["objdump", *args], capture_output=True, text=True, check=True).stdout.split("\n")
 
 
-def callees(f, code, got):
-    """Addresses (or external names) that `f` calls or tail-jumps to."""
-    out, loaded = [], {}
-    for ins in code[f]:
-        m = re.match(r"mov\s+0x[0-9a-f]+\(%rip\),%(\w+)\s+# ([0-9a-f]+)", ins)
-        if m:
-            loaded[m.group(1)] = got.get(int(m.group(2), 16))
-        m = re.match(r"(?:call|jmp)\s+([0-9a-f]+) <", ins)
-        if m and int(m.group(1), 16) in code and int(m.group(1), 16) != f:
-            out.append(int(m.group(1), 16))
-            continue
-        m = re.match(r"(?:call|jmp)\s+\*0x[0-9a-f]+\(%rip\)\s+# ([0-9a-f]+)", ins)
-        if m:
-            out.append(got.get(int(m.group(1), 16)))
-            continue
-        m = re.match(r"(?:call|jmp)\s+\*%(\w+)$", ins)
-        if m:
-            out.append(loaded.get(m.group(1)))
-    return [c for c in dict.fromkeys(out) if c is not None]
+class Binary:
+    def __init__(self, path):
+        # Pointers in the data, such as those of the GOT and of vtables: {where: address or external name}.
+        self.pointers = {}
+        for line in objdump("-R", path):
+            m = re.match(r"^([0-9a-f]+)\s+R_X86_64_\w+\s+(\S+)", line)
+            if m:
+                target = re.match(r"\*ABS\*\+0x([0-9a-f]+)$", m.group(2))
+                self.pointers[int(m.group(1), 16)] = int(target.group(1), 16) if target else m.group(2)
+        # (Compact relocations, which a linker may use instead, are not listed.)
+        assert any(isinstance(p, int) for p in self.pointers.values()), f"found no pointers in the data of {path}"
+        self.names, self.code, current = {}, {}, None
+        for line in objdump("-d", "-C", "--no-show-raw-insn", path):
+            m = re.match(r"^([0-9a-f]+) <(.*)>:$", line)
+            if m:
+                current = int(m.group(1), 16)
+                self.names[current] = re.sub(r"::h[0-9a-f]{16}$", "", m.group(2))
+                self.code[current] = []
+            elif current is not None and re.match(r"^\s+[0-9a-f]+:\t", line):
+                self.code[current].append(line.split("\t", 1)[1].strip())
+        self.starts = sorted(self.names)
+        # Functions called through the PLT are outside the binary.
+        self.references = {f: [] if "@plt" in self.names[f] else self.find_references(f) for f in self.starts}
+        self.address_taken = {p for p in self.pointers.values() if p in self.names}
+        for f in self.starts:
+            for instruction in self.code[f]:
+                m = RELATIVE.search(instruction)
+                if m and instruction.startswith("lea") and int(m.group(1), 16) in self.names:
+                    self.address_taken.add(int(m.group(1), 16))
+
+    def find_references(self, f):
+        """The functions in the binary that `f` calls, jumps to, or gets the address of."""
+        found = {}
+        for instruction in self.code[f]:
+            m = BRANCH.match(instruction)
+            if m:
+                # (A jump may be into the middle of another function.)
+                found[self.starts[bisect.bisect_right(self.starts, int(m.group(1), 16)) - 1]] = True
+                continue
+            m = RELATIVE.search(instruction)
+            if m:
+                address = int(m.group(1), 16)
+                found[self.pointers.get(address, address)] = True
+        return [g for g in found if g in self.names and g != f]
 
 
 def is_ahash(name):
@@ -79,31 +97,35 @@ def is_ahash(name):
     return "ahash::" in name and not bare.startswith(("hashbrown::", "std::collections::"))
 
 
-def check(binary):
-    names, code, got = disassemble(binary)
+def check(path):
+    binary = Binary(path)
+    names = binary.names
     sites = sorted((n, a) for a, n in names.items() if re.match(r"inline_check::\w+::\w+$", n) and not n.endswith("::keep"))
     # (Identical functions are merged, so the std and hashbrown sites may share one name.)
     for kind in ("u64", "pair", "str", "bytes"):
-        assert any(f"_{kind}::get" in n for n, _ in sites), f"no {kind} sites in {binary}"
+        assert any(f"_{kind}::get" in n for n, _ in sites), f"no {kind} sites in {path}"
+    # `main` takes the address of every site, so if one is missing, this has missed other addresses too.
+    missed = [n for n, a in sites if a not in binary.address_taken]
+    assert not missed, f"did not find where the addresses of {missed} are taken in {path}"
+    roots = [(a, n) for n, a in sites]
+    roots += sorted((a, f"(by pointer) {names[a]}") for a in binary.address_taken - {a for _, a in sites})
     failures = 0
-    for site, address in sites:
-        # Depth-first search for an ahash function; `path` is how the site reaches it.
-        stack, seen, found = [(address, [site])], {address}, []
+    for root, label in roots:
+        # Depth-first search for an ahash function; `path_to` is how the root reaches it.
+        stack, seen = [(root, [label])], {root}
         while stack:
-            f, path = stack.pop()
-            for g in callees(f, code, got):
-                if not isinstance(g, int):
-                    continue  # A function outside the binary, e.g. bcmp.
-                name = names[g]
-                if is_ahash(name) and name not in ALLOWED:
-                    found.append(path + [name])
-                elif g not in seen:
+            f, path_to = stack.pop()
+            if is_ahash(names[f]) and names[f] not in ALLOWED:
+                failures += 1
+                print(f"FAIL {path_to[0]}" + "".join("\n    -> " + n for n in path_to[1:]))
+                continue
+            for g in binary.references[f]:
+                if g not in seen:
                     seen.add(g)
-                    stack.append((g, path + [name]))
-        for path in found:
-            failures += 1
-            print(f"FAIL {site}: calls " + "\n    -> ".join(path[1:]))
-    print(f"{binary}: {len(sites)} sites, {failures} calls into ahash")
+                    stack.append((g, path_to + [names[g]]))
+    # (The fallback never leaves the binary without a trace: Its code for more than 16 bytes is outlined.)
+    hasher = "fallback" if any("ahash::fallback_hash::" in n for n in names.values()) else "AES"
+    print(f"{path}: {hasher} hasher, {len(sites)} sites, {len(roots) - len(sites)} others, {failures} calls into ahash")
     return failures == 0
 
 

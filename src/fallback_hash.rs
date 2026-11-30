@@ -165,6 +165,18 @@ impl AHasher {
         self.buffer[0] = self.buffer[0].wrapping_add(length as u64).wrapping_mul(MULTIPLE);
     }
 
+    /// `write` as [AHasherStr] and [AHasherBytes] do it.
+    #[cfg_attr(aes_hash, allow(dead_code))] // Not used with AES.
+    #[inline(always)]
+    fn write_string(&mut self, bytes: &[u8]) {
+        if bytes.len() > 8 {
+            self.write(bytes)
+        } else {
+            self.add_short_length(bytes.len());
+            self.write_short_data(bytes);
+        }
+    }
+
     /// The data step of a `write` of at most 8 bytes by [AHasherStr] or [AHasherBytes], after
     /// [Self::add_short_length]: One multiply of the buffer, where [Hasher::write] would take a block. The lengths of
     /// the short writes so far key it from the high half of `buffer[1]`, which the input cannot reach, so they cannot
@@ -248,8 +260,8 @@ impl Hasher for AHasher {
     // is inlined stays small enough for LLVM to also inline the callers of `write`, such as `write_str`.)
     #[inline(always)]
     fn write(&mut self, input: &[u8]) {
+        self.add_length(input.len());
         if input.len() <= 16 {
-            self.add_length(input.len());
             // (One block for both lengths, so that there is one copy of it to inline.)
             let value = if input.len() > 8 {
                 [input.read_u64().0, input.read_last_u64()]
@@ -273,41 +285,22 @@ impl Hasher for AHasher {
     }
 }
 
-/// [AHasher::write] for more than 16 bytes: Takes the buffer and returns it updated, and steps `keys`.
+/// The data step of [AHasher::write] for more than 16 bytes, after its length step: Takes the buffer and returns it
+/// updated, and steps `keys`.
 ///
 /// (The buffer goes both ways in registers: As a `[u64; 2]` it would go through memory. The keys and increments go
 /// by reference: By value there would be more arguments than registers to pass them in.)
 #[inline(never)]
-fn write_over_16(low: u64, high: u64, keys: &mut [u64; 2], increments: &[u64; 2], data: &[u8]) -> (u64, u64) {
-    let mut hasher = AHasher {
-        buffer: [low, high],
-        keys: *keys,
-        increments: *increments,
-    };
-    hasher.add_length(data.len());
-    hash_over_16(&mut hasher, data);
-    *keys = hasher.keys;
-    (hasher.buffer[0], hasher.buffer[1])
-}
-
-/// [write_over_16] without the length, for [AHasherBytes].
-#[cfg_attr(aes_hash, allow(dead_code))] // Not used with AES.
-#[inline(never)]
-fn write_data_over_16(low: u64, high: u64, keys: &mut [u64; 2], increments: &[u64; 2], data: &[u8]) -> (u64, u64) {
-    let mut hasher = AHasher {
-        buffer: [low, high],
-        keys: *keys,
-        increments: *increments,
-    };
-    hash_over_16(&mut hasher, data);
-    *keys = hasher.keys;
-    (hasher.buffer[0], hasher.buffer[1])
-}
-
-/// The data step of [write_over_16] and [write_data_over_16].
-#[inline(always)]
-fn hash_over_16(hasher: &mut AHasher, mut data: &[u8]) {
+fn write_over_16(low: u64, high: u64, keys: &mut [u64; 2], increments: &[u64; 2], mut data: &[u8]) -> (u64, u64) {
     debug_assert!(data.len() > 16);
+    // SAFETY: `write` takes this path only for more than 16 bytes. (Without it the reads of the 17-32 byte path
+    // keep a bounds check, and its panic makes this a function which calls, so every call would push and pop.)
+    unsafe { core::hint::assert_unchecked(data.len() > 16) };
+    let mut hasher = AHasher {
+        buffer: [low, high],
+        keys: *keys,
+        increments: *increments,
+    };
     //A 'binary search' on sizes reduces the number of comparisons.
     if data.len() > 32 {
         // (The last blocks first: These products are needed first, so they take their keys the way `hash_in` does.)
@@ -339,6 +332,8 @@ fn hash_over_16(hasher: &mut AHasher, mut data: &[u8]) {
         //len 17-32
         hasher.hash_in_2(data.read_u128().0, data.read_last_u128());
     }
+    *keys = hasher.keys;
+    (hasher.buffer[0], hasher.buffer[1])
 }
 
 /// The hasher for strings: [RandomState](crate::RandomState)`<T>::hash_one` for a `T` whose `Hash` is that of
@@ -346,8 +341,10 @@ fn hash_over_16(hasher: &mut AHasher, mut data: &[u8]) {
 ///
 /// A `str` hashes as a `write` of its bytes and then `write_u8(0xff)`, which tells the end of one string from the
 /// start of the next. A string alone in the hash needs no such mark, so `write_u8(0xff)` is dropped. A `write` of at
-/// most 8 bytes takes one multiply rather than a block. Every other call goes into the hash as the generic hasher
-/// takes it. So a value that is not a string still gets a hash in which all its parts count, except a `u8` of `0xff`.
+/// most 8 bytes takes one multiply rather than a block.
+///
+/// This is for values that hash the same as a `str`. For any other value it promises only not to panic. (See
+/// [RandomState].)
 #[cfg_attr(aes_hash, allow(dead_code))] // Not used with AES.
 pub(crate) struct AHasherStr(pub AHasher);
 
@@ -359,12 +356,7 @@ impl Hasher for AHasherStr {
 
     #[inline]
     fn write(&mut self, bytes: &[u8]) {
-        if bytes.len() > 8 {
-            self.0.write(bytes)
-        } else {
-            self.0.add_short_length(bytes.len());
-            self.0.write_short_data(bytes);
-        }
+        self.0.write_string(bytes)
     }
 
     #[inline]
@@ -400,73 +392,97 @@ impl Hasher for AHasherStr {
     }
 }
 
+/// How far [AHasherBytes] rotates `buffer[0]` before a `write` that no `write_usize` announced. (Odd, so that only two
+/// values of the word are left as they were.)
+#[cfg_attr(aes_hash, allow(dead_code))] // Not used with AES.
+const UNANNOUNCED_ROT: u32 = 37;
+
 /// The hasher for byte slices: [RandomState](crate::RandomState)`<T>::hash_one` for a `T` whose `Hash` is that of
 /// `[u8]`, such as `Vec<u8>` or `&[u8]`.
 ///
 /// A slice hashes as `write_usize` of its length and then a `write` of its bytes. `write` takes the length of its
-/// bytes anyway, so here `write_usize` does that step, and `write` only the rest. The hash of a slice is then
-/// [AHasherStr]'s hash of the same bytes. Every other call goes into the hash as the generic hasher takes it. So a
-/// value that is not a slice still gets a hash in which all its parts count, except that its `usize`s are taken as
-/// lengths, and some sets of them collide.
+/// bytes anyway, so a `write_usize` is held until the call after it, and dropped if that is a `write` of that length.
+/// The hash of a slice is then [AHasherStr]'s hash of the same bytes.
+///
+/// This is for values that hash the same as a `[u8]`. For any other value it promises only not to panic. (See
+/// [RandomState].)
+///
+/// (Where a slice is hashed inline both lengths are the same value, so none of this is left in the code.)
 #[cfg_attr(aes_hash, allow(dead_code))] // Not used with AES.
-pub(crate) struct AHasherBytes(pub AHasher);
+pub(crate) struct AHasherBytes {
+    hasher: AHasher,
+    /// The `write_usize` that is held.
+    length: Option<usize>,
+}
+
+#[cfg_attr(aes_hash, allow(dead_code))] // Not used with AES.
+impl AHasherBytes {
+    #[inline(always)]
+    pub(crate) fn new(hasher: AHasher) -> Self {
+        AHasherBytes { hasher, length: None }
+    }
+
+    /// The hasher, after it has taken the `write_usize` that is held, as any other value.
+    #[inline(always)]
+    fn generic(&mut self) -> &mut AHasher {
+        if let Some(value) = self.length.take() {
+            self.hasher.write_usize(value)
+        }
+        &mut self.hasher
+    }
+}
 
 impl Hasher for AHasherBytes {
     #[inline]
     fn finish(&self) -> u64 {
-        self.0.finish()
+        if let Some(value) = self.length {
+            let mut hasher = self.hasher.clone();
+            hasher.write_usize(value);
+            return hasher.finish();
+        }
+        self.hasher.finish()
     }
 
     #[inline]
     fn write(&mut self, bytes: &[u8]) {
-        let hasher = &mut self.0;
-        if bytes.len() > 8 {
-            if bytes.len() <= 16 {
-                hasher.hash_in([bytes.read_u64().0, bytes.read_last_u64()].convert())
-            } else {
-                let (mut keys, increments) = (stored_whole(hasher.keys), stored_whole(hasher.increments));
-                let (low, high) = write_data_over_16(hasher.buffer[0], hasher.buffer[1], &mut keys, &increments, bytes);
-                hasher.keys = keys;
-                hasher.buffer = [low, high];
-            }
-        } else {
-            hasher.write_short_data(bytes)
+        if self.length != Some(bytes.len()) {
+            // (A step no value or length takes: [usize n, write of n bytes] is not [write of n bytes].)
+            let hasher = self.generic();
+            hasher.buffer[0] = hasher.buffer[0].rotate_left(UNANNOUNCED_ROT);
         }
+        self.length = None;
+        self.hasher.write_string(bytes)
     }
 
     #[inline]
     fn write_u8(&mut self, i: u8) {
-        self.0.write_u8(i)
+        self.generic().write_u8(i)
     }
 
     #[inline]
     fn write_u16(&mut self, i: u16) {
-        self.0.write_u16(i)
+        self.generic().write_u16(i)
     }
 
     #[inline]
     fn write_u32(&mut self, i: u32) {
-        self.0.write_u32(i)
+        self.generic().write_u32(i)
     }
 
     #[inline]
     fn write_u64(&mut self, i: u64) {
-        self.0.write_u64(i)
+        self.generic().write_u64(i)
     }
 
     #[inline]
     fn write_u128(&mut self, i: u128) {
-        self.0.write_u128(i)
+        self.generic().write_u128(i)
     }
 
-    /// The length step of the `write` that follows, where `write` would do it for that length.
     #[inline]
     fn write_usize(&mut self, i: usize) {
-        if i > 8 {
-            self.0.add_length(i)
-        } else {
-            self.0.add_short_length(i)
-        }
+        self.generic();
+        self.length = Some(i);
     }
 }
 
