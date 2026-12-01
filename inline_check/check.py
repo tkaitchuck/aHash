@@ -102,7 +102,7 @@ def check(path):
     names = binary.names
     sites = sorted((n, a) for a, n in names.items() if re.match(r"inline_check::\w+::\w+$", n) and not n.endswith("::keep"))
     # (Identical functions are merged, so the std and hashbrown sites may share one name.)
-    for kind in ("u64", "pair", "str", "bytes"):
+    for kind in ("u64", "u32", "pair", "str", "bytes"):
         assert any(f"_{kind}::get" in n for n, _ in sites), f"no {kind} sites in {path}"
     # `main` takes the address of every site, so if one is missing, this has missed other addresses too.
     missed = [n for n, a in sites if a not in binary.address_taken]

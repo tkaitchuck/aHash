@@ -51,10 +51,12 @@ use hashbrown::HashMap as Hb;
 use std::collections::HashMap as Std;
 
 sites!(std_u64, Std, u64, u64);
+sites!(std_u32, Std, u32, u32);
 sites!(std_pair, Std, (u64, u32), (u64, u32));
 sites!(std_str, Std, String, str);
 sites!(std_bytes, Std, Vec<u8>, [u8]);
 sites!(hb_u64, Hb, u64, u64);
+sites!(hb_u32, Hb, u32, u32);
 sites!(hb_pair, Hb, (u64, u32), (u64, u32));
 sites!(hb_str, Hb, String, str);
 sites!(hb_bytes, Hb, Vec<u8>, [u8]);
@@ -62,10 +64,12 @@ sites!(hb_bytes, Hb, Vec<u8>, [u8]);
 fn main() {
     // Taking every site's address keeps them all, so none is removed as unused.
     std_u64::keep();
+    std_u32::keep();
     std_pair::keep();
     std_str::keep();
     std_bytes::keep();
     hb_u64::keep();
+    hb_u32::keep();
     hb_pair::keep();
     hb_str::keep();
     hb_bytes::keep();
