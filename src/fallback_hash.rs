@@ -244,8 +244,8 @@ impl Hasher for AHasher {
     // is inlined stays small enough for LLVM to also inline the callers of `write`, such as `write_str`.)
     #[inline(always)]
     fn write(&mut self, input: &[u8]) {
+        self.add_length(input.len());
         if input.len() <= 16 {
-            self.add_length(input.len());
             // (One block for both lengths, so that there is one copy of it to inline.)
             let value = if input.len() > 8 {
                 [input.read_u64().0, input.read_last_u64()]
@@ -269,19 +269,24 @@ impl Hasher for AHasher {
     }
 }
 
-/// [AHasher::write] for more than 16 bytes: Takes the buffer and returns it updated, and steps `keys`.
+/// The data step of [AHasher::write] for more than 16 bytes, after its length step: Takes the buffer and returns it
+/// updated, and steps `keys`.
 ///
 /// (The buffer goes both ways in registers: As a `[u64; 2]` it would go through memory. The keys and increments go
 /// by reference: By value there would be more arguments than registers to pass them in.)
 #[inline(never)]
 fn write_over_16(low: u64, high: u64, keys: &mut [u64; 2], increments: &[u64; 2], data: &[u8]) -> (u64, u64) {
     debug_assert!(data.len() > 16);
+    if data.len() <= 16 {
+        // SAFETY: `write` takes this path only for more than 16 bytes. (Without it the reads of the 17-32 byte path
+        // keep a bounds check, and its panic makes this a function which calls, so every call would push and pop.)
+        unsafe { core::hint::unreachable_unchecked() }
+    }
     let mut hasher = AHasher {
         buffer: [low, high],
         keys: *keys,
         increments: *increments,
     };
-    hasher.add_length(data.len());
     //A 'binary search' on sizes reduces the number of comparisons.
     if data.len() > 32 {
         if data.len() > 64 {

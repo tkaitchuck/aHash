@@ -48,6 +48,10 @@ jobs:
         run: cargo test --features serde
       - name: check map lookups hash inline
         run: python3 inline_check/check.py
+      - name: check map lookups hash inline with the fallback
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64
+        run: python3 inline_check/check.py
   linux_arm7:
     name: Linux ARMv7
     runs-on: ubuntu-latest
