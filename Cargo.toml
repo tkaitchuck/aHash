@@ -11,7 +11,7 @@ categories = ["algorithms", "data-structures", "no-std"]
 edition = "2018"
 readme = "README.md"
 build = "./build.rs"
-exclude = ["/smhasher", "/benchmark_tools"]
+exclude = ["/smhasher", "/benchmark_tools", "/.github"]
 rust-version = "1.63.0"
 
 [lib]
