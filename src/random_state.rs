@@ -565,7 +565,7 @@ impl<T: ?Sized> BuildHasher for RandomState<T> {
     /// implementation of [`Hash`].  The way to create a combined hash of
     /// multiple values is to call [`Hash::hash`] multiple times using the same
     /// [`Hasher`], not to call this method repeatedly and combine the results.
-    #[inline]
+    #[inline(always)]
     fn hash_one<V: Hash>(&self, x: V) -> u64 {
         crate::specialize::hash_one(self, &x)
     }
@@ -605,7 +605,7 @@ impl<T: ?Sized> BuildHasher for SmallState<T> {
     /// [Hasher]: std::hash::Hasher
     /// [BuildHasher]: std::hash::BuildHasher
     /// [HashMap]: std::collections::HashMap
-    #[inline]
+    #[inline(always)]
     fn build_hasher(&self) -> AHasher {
         AHasher::from_random_state(&self.random_state())
     }
@@ -649,7 +649,7 @@ impl<T: ?Sized> BuildHasher for SmallState<T> {
     /// implementation of [`Hash`].  The way to create a combined hash of
     /// multiple values is to call [`Hash::hash`] multiple times using the same
     /// [`Hasher`], not to call this method repeatedly and combine the results.
-    #[inline]
+    #[inline(always)]
     fn hash_one<V: Hash>(&self, x: V) -> u64 {
         crate::specialize::hash_one(&self.random_state(), &x)
     }

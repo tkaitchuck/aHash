@@ -77,7 +77,7 @@ impl AHasher {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub(crate) fn from_random_state<T: ?Sized>(rand_state: &RandomState<T>) -> Self {
         let key1 = [rand_state.k0, rand_state.k1].convert();
         let key2 = [rand_state.k2, rand_state.k3].convert();
@@ -100,43 +100,28 @@ impl AHasher {
 
     /// The data step of `write`: The bytes, whose length [Self::add_length] has taken.
     #[inline(always)]
-    #[allow(clippy::collapsible_if)]
     pub(crate) fn write_data(&mut self, data: &[u8]) {
-        // A binary search on the length keeps the comparisons few.
+        // 17 to 128 bytes share one path, which keeps `write` small enough to inline.
         if data.len() <= 8 {
-            let value = read_small(data);
+            self.hash_in(read_small(data).convert());
+        } else if data.len() <= 16 {
+            let value: [u64; 2] = [data.read_u64().0, data.read_last_u64()];
             self.hash_in(value.convert());
-        } else {
+        } else if data.len() <= 128 {
+            // Up to 32 bytes, the second value is the last 16.
+            self.hash_in_first_2(data.read_u128().0, data[..data.len().min(32)].read_last_u128());
             if data.len() > 32 {
                 if data.len() > 64 {
-                    if data.len() > 128 {
-                        self.hash_in_long(data);
-                    } else {
-                        //len 65-128
-                        let (head, _) = data.read_u128x4();
-                        let tail = data.read_last_u128x4();
-                        self.hash_in_first_2(head[0], head[1]);
-                        self.hash_in_2(head[2], head[3]);
-                        self.hash_in_2(tail[0], tail[1]);
-                        self.hash_in_2(tail[2], tail[3]);
-                    }
-                } else {
-                    //len 33-64
-                    let (head, _) = data.read_u128x2();
-                    let tail = data.read_last_u128x2();
-                    self.hash_in_first_2(head[0], head[1]);
-                    self.hash_in_2(tail[0], tail[1]);
+                    let (middle, _) = data[32..].read_u128x2();
+                    let (before_last, _) = data[data.len() - 64..].read_u128x2();
+                    self.hash_in_2(middle[0], middle[1]);
+                    self.hash_in_2(before_last[0], before_last[1]);
                 }
-            } else {
-                if data.len() > 16 {
-                    //len 17-32
-                    self.hash_in_first_2(data.read_u128().0, data.read_last_u128());
-                } else {
-                    //len 9-16
-                    let value: [u64; 2] = [data.read_u64().0, data.read_last_u64()];
-                    self.hash_in(value.convert());
-                }
+                let last = data.read_last_u128x2();
+                self.hash_in_2(last[0], last[1]);
             }
+        } else {
+            self.hash_in_long(data);
         }
     }
 
@@ -187,8 +172,8 @@ impl AHasher {
         debug_assert!(data.len() > 128);
         let (echo, sum, chain) = (self.echo, self.sum, self.chain);
         // Each pair has its own secrets or operation, so no two lanes are related even on the same data.
-        let first_pairs = [chain, aesenc(echo, sum)];
-        let last_pairs = [echo, sum];
+        let first_pairs = pair(chain, aesenc(echo, sum));
+        let last_pairs = pair(echo, sum);
         // The last 128 bytes are read first, so the loop needs no special case for the end.
         let tail = &data[data.len() - 128..];
         let last = tail.read_last_u128x2();
@@ -288,7 +273,7 @@ impl Hasher for AHasher {
         self.add_length(input.len());
         self.write_data(input);
     }
-    #[inline]
+    #[inline(always)]
     fn finish(&self) -> u64 {
         // Two stacks of three rounds from `chain`, so each 32 bits of output depend on eight last-round S-boxes.
         // (With one, the output difference for a fixed input difference is measurably non-uniform.) One decrypts, so

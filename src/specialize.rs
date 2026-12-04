@@ -87,7 +87,7 @@ fn hash_generic<T: ?Sized, V: Hash + ?Sized>(state: &RandomState<T>, value: &V) 
 }
 
 /// [RandomState::hash_one], with the hasher for `T`.
-#[inline]
+#[inline(always)]
 pub(crate) fn hash_one<T: ?Sized, V: Hash + ?Sized>(state: &RandomState<T>, value: &V) -> u64 {
     if is_string_like::<T>() {
         state.hash_as_str(value)
@@ -99,14 +99,14 @@ pub(crate) fn hash_one<T: ?Sized, V: Hash + ?Sized>(state: &RandomState<T>, valu
 }
 
 impl<T: ?Sized> RandomState<T> {
-    #[inline]
+    #[inline(always)]
     fn hash_as_str<V: Hash + ?Sized>(&self, value: &V) -> u64 {
         let mut hasher = AHasherStr(self.build_hasher());
         value.hash(&mut hasher);
         hasher.finish()
     }
 
-    #[inline]
+    #[inline(always)]
     fn hash_as_bytes<V: Hash + ?Sized>(&self, value: &V) -> u64 {
         let mut hasher = AHasherBytes(self.build_hasher());
         value.hash(&mut hasher);

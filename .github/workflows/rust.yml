@@ -26,6 +26,9 @@ jobs:
         run: cargo check
       - name: test
         run: cargo test
+      # (The check sets its own flags for each configuration, so this does not depend on the runner's CPU.)
+      - name: check map lookups hash inline
+        run: python3 inline_check/check.py
   nightly:
     name: nightly
     runs-on: ubuntu-latest
@@ -46,6 +49,35 @@ jobs:
         run: cargo check --features serde
       - name: test serde
         run: cargo test --features serde
+      # (The check sets its own flags for each configuration, so this does not depend on the runner's CPU.)
+      - name: check map lookups hash inline
+        run: python3 inline_check/check.py
+  msrv:
+    name: MSRV
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install latest stable
+        uses: dtolnay/rust-toolchain@master
+        with:
+            toolchain: stable
+      # (Stable cargo, because only it can choose the newest versions of the dependencies that support the MSRV.)
+      - name: lock dependencies that support the MSRV
+        run: cargo generate-lockfile
+        env:
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+      - name: Install 1.89.0
+        uses: dtolnay/rust-toolchain@master
+        with:
+            toolchain: 1.89.0
+      - name: build
+        run: cargo +1.89.0 build --lib
+      - name: build nostd
+        run: cargo +1.89.0 build --lib --no-default-features
+      - name: build fixed-seed
+        run: cargo +1.89.0 build --lib --no-default-features --features std
+      - name: build atomic-polyfill
+        run: cargo +1.89.0 build --lib --no-default-features --features atomic-polyfill
   linux_arm7:
     name: Linux ARMv7
     runs-on: ubuntu-latest
