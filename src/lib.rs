@@ -22,10 +22,10 @@
 AHash provides an implementation of the [Hasher] trait.
 To construct a HashMap using aHash as its hasher do the following:
 ```
-use ahash::{AHasher, RandomState};
+use ahash::RandomState;
 use std::collections::HashMap;
 
-let mut map: HashMap<i32, i32, RandomState> = HashMap::default();
+let mut map: HashMap<i32, i32, RandomState<i32>> = HashMap::default();
 map.insert(12, 34);
 ```
 
@@ -53,7 +53,7 @@ It is also possible to instantiate [RandomState] directly:
 use ahash::HashMap;
 use ahash::RandomState;
 
-let mut m = HashMap::with_hasher(RandomState::with_seed(42));
+let mut m = HashMap::with_hasher(RandomState::<i32>::with_seed(42));
  # m.insert(1, 2);
 ```
 Or for uses besides a hashhmap:
@@ -61,7 +61,7 @@ Or for uses besides a hashhmap:
 use std::hash::BuildHasher;
 use ahash::RandomState;
 
-let hash_builder = RandomState::with_seed(42);
+let hash_builder = RandomState::<String>::with_seed(42);
 let hash = hash_builder.hash_one("Some Data");
 ```
 There are several constructors for [RandomState] with different ways to supply seeds.
@@ -92,12 +92,12 @@ map.insert(12, 34);
 ```
 Note the import of [HashMapExt]. This is needed for the constructor.
 
+[Hasher]: core::hash::Hasher
 "##
 )]
 #![deny(clippy::correctness, clippy::complexity, clippy::perf)]
 #![allow(clippy::pedantic, clippy::cast_lossless, clippy::unreadable_literal)]
 #![cfg_attr(all(not(test), not(feature = "std")), no_std)]
-#![cfg_attr(specialize, feature(min_specialization))]
 #![cfg_attr(
     all(feature = "nightly-arm-aes", target_arch = "arm", target_feature = "aes", not(miri)),
     feature(stdarch_arm_neon_intrinsics)
@@ -127,11 +127,11 @@ cfg_if::cfg_if! {
 
         /// [Hasher]: std::hash::Hasher
         /// [HashMap]: std::collections::HashMap
-        /// Type alias for [HashMap]<K, V, ahash::RandomState>
-        pub type HashMap<K, V> = std::collections::HashMap<K, V, crate::RandomState>;
+        /// Type alias for [HashMap]`<K, V, ahash::RandomState<K>>`
+        pub type HashMap<K, V> = std::collections::HashMap<K, V, crate::RandomState<K>>;
 
-        /// Type alias for [HashSet]<K, ahash::RandomState>
-        pub type HashSet<K> = std::collections::HashSet<K, crate::RandomState>;
+        /// Type alias for [HashSet]`<K, ahash::RandomState<K>>`
+        pub type HashSet<K> = std::collections::HashSet<K, crate::RandomState<K>>;
     }
 }
 
@@ -140,11 +140,15 @@ mod aes_hash_test;
 #[cfg(test)]
 mod hash_quality_test;
 
+// Used by `set_random_source` and the `runtime-rng` seeds. It needs atomic compare-and-swap.
+#[cfg(atomic_cas)]
+mod once;
 mod operations;
 pub mod random_state;
 mod specialize;
 
 pub use crate::random_state::RandomState;
+pub use crate::random_state::SmallState;
 
 use core::hash::BuildHasher;
 
@@ -207,7 +211,7 @@ where
 /// # Example
 /// ```
 /// use std::hash::BuildHasherDefault;
-/// use ahash::{AHasher, RandomState};
+/// use ahash::AHasher;
 /// use std::collections::HashMap;
 ///
 /// let mut map: HashMap<i32, i32, BuildHasherDefault<AHasher>> = HashMap::default();
@@ -243,22 +247,21 @@ impl Default for AHasher {
     /// ```
     #[inline]
     fn default() -> AHasher {
-        RandomState::with_fixed_keys().build_hasher()
+        RandomState::<()>::with_fixed_keys().build_hasher()
     }
 }
 
 // #[inline(never)]
 // #[doc(hidden)]
 // pub fn hash_test(input: &[u8]) -> u64 {
-//     let a = RandomState::with_seeds(11, 22, 33, 44);
-//     <[u8]>::get_hash(input, &a)
+//     let a = RandomState::<&[u8]>::with_seeds(11, 22, 33, 44);
+//     a.hash_one(input)
 // }
 
 #[cfg(feature = "std")]
 #[cfg(test)]
 mod test {
     use crate::convert::Convert;
-    use crate::specialize::CallHasher;
     use crate::*;
     use core::hash::Hash;
     use core::hash::Hasher;
@@ -286,7 +289,7 @@ mod test {
 
     #[test]
     fn test_builder() {
-        let mut map = HashMap::<u32, u64, RandomState>::default();
+        let mut map = HashMap::<u32, u64, RandomState<u32>>::default();
         map.insert(1, 3);
     }
 
@@ -318,16 +321,17 @@ mod test {
 
     #[test]
     fn test_non_zero_specialized() {
-        let hasher_build = RandomState::with_seeds(0, 0, 0, 0);
+        let hasher_build = RandomState::<String>::with_seeds(0, 0, 0, 0);
 
-        let h1 = str::get_hash("foo", &hasher_build);
-        let h2 = str::get_hash("bar", &hasher_build);
+        let h1 = hasher_build.hash_one("foo");
+        let h2 = hasher_build.hash_one("bar");
         assert_ne!(h1, 0);
         assert_ne!(h2, 0);
         assert_ne!(h1, h2);
 
-        let h1 = u64::get_hash(&3_u64, &hasher_build);
-        let h2 = u64::get_hash(&4_u64, &hasher_build);
+        let hasher_build = RandomState::<u64>::with_seeds(0, 0, 0, 0);
+        let h1 = hasher_build.hash_one(3_u64);
+        let h2 = hasher_build.hash_one(4_u64);
         assert_ne!(h1, 0);
         assert_ne!(h2, 0);
         assert_ne!(h1, h2);
@@ -338,22 +342,24 @@ mod test {
         let _ = AHasher::new_with_keys(1234, 5678);
     }
 
+    // The borrows are the point: references must hash the same as the value.
+    #[allow(clippy::needless_borrows_for_generic_args)]
     #[test]
     fn test_specialize_reference_hash() {
-        let hasher_build = RandomState::with_seeds(0, 0, 0, 0);
+        let hasher_build = RandomState::<u64>::with_seeds(0, 0, 0, 0);
         let h1 = hasher_build.hash_one(1u64);
         let h2 = hasher_build.hash_one(&1u64);
+        let h3 = hasher_build.hash_one(&&1u64);
 
         assert_eq!(h1, h2);
+        assert_eq!(h1, h3);
 
-        let h1 = u64::get_hash(&1_u64, &hasher_build);
-        let h2 = <&u64>::get_hash(&&1_u64, &hasher_build);
-
-        assert_eq!(h1, h2);
-
+        let hasher_build = RandomState::<u128>::with_seeds(0, 0, 0, 0);
         let h1 = hasher_build.hash_one(1u128);
         let h2 = hasher_build.hash_one(&1u128);
+        let h3 = hasher_build.hash_one(&&1u128);
 
         assert_eq!(h1, h2);
+        assert_eq!(h1, h3);
     }
 }

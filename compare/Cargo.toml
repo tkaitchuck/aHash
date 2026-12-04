@@ -7,7 +7,7 @@ description = "A hash algorithm benchmark"
 documentation = "https://docs.rs/ahash"
 repository = "https://github.com/tkaitchuck/ahash"
 keywords = ["hash", "hashmap", "aes", "aes-ni", "no-std"]
-edition = "2018"
+edition = "2024"
 readme = "README.md"
 
 [features]
@@ -31,13 +31,12 @@ codegen-units = 1
 
 [dependencies]
 ahash = { path = "../", default-features = false }
-pcg-mwc = "0.2.1"
-rand = "0.8.5"
-rand_core = "0.6.4"
+pcg-mwc = "0.3.0"
+rand = "0.10.4"
 
 [dev-dependencies]
-criterion = "0.8"
-hashbrown = { version = "0.17", default-features = false }
+criterion = "0.8.2"
+hashbrown = { version = "0.17.2", default-features = false }
 fnv = "1.0.7"
 foldhash = "0.2"
 fxhash = "0.2.1"

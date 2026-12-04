@@ -4,15 +4,7 @@ use std::env;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rustc-check-cfg=cfg(specialize)");
-    if let Some(true) = version_check::supports_feature("specialize") {
-        println!("cargo:rustc-cfg=specialize");
-    }
-    // `BuildHasher::hash_one` can only be overridden by compilers which have it.
-    println!("cargo:rustc-check-cfg=cfg(build_hasher_hash_one)");
-    if version_check::is_min_version("1.71.0") == Some(true) {
-        println!("cargo:rustc-cfg=build_hasher_hash_one");
-    }
+    println!("cargo:rustc-check-cfg=cfg(fuzzing)");
     let arch = env::var("CARGO_CFG_TARGET_ARCH").expect("CARGO_CFG_TARGET_ARCH was not set");
     println!("cargo:rustc-check-cfg=cfg(folded_multiply)");
     if arch.eq_ignore_ascii_case("x86_64")
@@ -23,6 +15,13 @@ fn main() {
         || arch.eq_ignore_ascii_case("s390x")
     {
         println!("cargo:rustc-cfg=folded_multiply");
+    }
+    // `atomic_cas` is set when pointer sized atomic compare-and-swap is available, natively or from `portable-atomic`.
+    // Without it there is no `set_random_source`, and `RandomState::new` uses a counter with only atomic loads and stores.
+    println!("cargo:rustc-check-cfg=cfg(atomic_cas)");
+    let has_atomic = env::var("CARGO_CFG_TARGET_HAS_ATOMIC").unwrap_or_default();
+    if has_atomic.split(',').any(|width| width == "ptr") || env::var_os("CARGO_FEATURE_ATOMIC_POLYFILL").is_some() {
+        println!("cargo:rustc-cfg=atomic_cas");
     }
     let features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
     let enabled = |feature: &str| features.split(',').any(|f| f == feature);
@@ -40,14 +39,9 @@ fn main() {
     if aes_hash {
         println!("cargo:rustc-cfg=aes_hash");
     }
-    // The 256 bit AES instructions can be used if they are enabled and the compiler is new enough to have them.
+    // The 256 bit AES instructions can be used if they are enabled.
     println!("cargo:rustc-check-cfg=cfg(vaes)");
-    if aes_hash
-        && arch == "x86_64"
-        && enabled("vaes")
-        && enabled("avx2")
-        && version_check::is_min_version("1.89.0") == Some(true)
-    {
+    if aes_hash && arch == "x86_64" && enabled("vaes") && enabled("avx2") {
         println!("cargo:rustc-cfg=vaes");
     }
 }

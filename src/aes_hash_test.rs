@@ -274,9 +274,18 @@ fn test_no_collisions_between_lengths() {
     let mut random = Random(14);
     let patterns: [&[u8]; 5] = [&[0], &[0xff], &[1], &[0, 1], &[7, 0, 0, 0]];
     let lengths: Vec<usize> = (0..=40)
-        .chain([63, 64, 65, 100, 127, 128, 129, 130, 131, 160, 200, 255, 256, 257, 258, 300, 384, 385, 500])
+        .chain([
+            63, 64, 65, 100, 127, 128, 129, 130, 131, 160, 200, 255, 256, 257, 258, 300, 384, 385, 500,
+        ])
         .collect();
-    let mut keys: Vec<(u128, u128)> = vec![(0, 0), (1, 0), (0, 1), (12345, 67890), (1 << 64, 1 << 64), (u128::MAX, 0)];
+    let mut keys: Vec<(u128, u128)> = vec![
+        (0, 0),
+        (1, 0),
+        (0, 1),
+        (12345, 67890),
+        (1 << 64, 1 << 64),
+        (u128::MAX, 0),
+    ];
     keys.extend((0..250).map(|_| (random.next_u128(), random.next_u128())));
     for (key1, key2) in keys {
         for with_prefix in [false, true] {
@@ -332,13 +341,7 @@ fn test_no_collisions_from_canceling_the_length() {
                     let mut difference = [0_u8; 16];
                     difference[0] = sbox_output;
                     let difference = linear_layer(difference, false);
-                    assert_ne!(
-                        expected,
-                        slice(second, difference),
-                        "Lengths {} and {}",
-                        first,
-                        second
-                    );
+                    assert_ne!(expected, slice(second, difference), "Lengths {} and {}", first, second);
                 }
             }
         }
@@ -490,17 +493,6 @@ fn test_avalanche_of_fixed_size_values() {
     };
     let (single, pair) = avalanche(hash_u128, 16, &sample_bits(16, 32, &mut random), 1 << 12, true, 9);
     assert!(single < 0.045 && pair < 0.05, "u128: Bias of {} and {}", single, pair);
-    #[cfg(specialize)]
-    {
-        let hash_fixed = |key1: u128, key2: u128, input: &[u8]| {
-            let mut hasher = crate::aes_hash::AHasherFixed(AHasher::test_with_keys(key1, key2));
-            hasher.write_u128(u128::from_ne_bytes(input.try_into().unwrap()));
-            hasher.finish()
-        };
-        let all_bits: Vec<usize> = (0..128).collect();
-        let (single, pair) = avalanche(hash_fixed, 16, &all_bits, 1 << 12, true, 16);
-        assert!(single < 0.045 && pair < 0.05, "Fixed size: Bias of {} and {}", single, pair);
-    }
     for words in 2..=5 {
         let bits = sample_bits(8 * words, 32, &mut random);
         let (single, pair) = avalanche(hash_words, 8 * words, &bits, 1 << 12, true, 10);
@@ -585,17 +577,17 @@ fn test_avalanche_of_length() {
                 let changed = difference >> j & 1;
                 single[j] += changed as u32;
                 let one_changed = difference ^ 0_u64.wrapping_sub(changed);
-                for k in j + 1..64 {
-                    pair[j][k] += (one_changed >> k & 1) as u32;
+                for (k, count) in pair[j].iter_mut().enumerate().skip(j + 1) {
+                    *count += (one_changed >> k & 1) as u32;
                 }
             }
         }
         let bias = |count: u32| (count as f64 / trials as f64 - 0.5).abs();
         for j in 0..64 {
             assert!(bias(single[j]) < 0.045, "Lengths {} and {} bit {}", first, second, j);
-            for k in j + 1..64 {
+            for (k, &count) in pair[j].iter().enumerate().skip(j + 1) {
                 assert!(
-                    bias(pair[j][k]) < 0.05,
+                    bias(count) < 0.05,
                     "Lengths {} and {} bits {} and {}",
                     first,
                     second,

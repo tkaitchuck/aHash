@@ -1,5 +1,3 @@
-#![cfg_attr(specialize, feature(build_hasher_simple_hash_one))]
-
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::hint::black_box;
 
@@ -152,30 +150,23 @@ fn check_for_collisions<H: Hash, B: BuildHasher>(build_hasher: &B, items: &[H], 
     );
 }
 
-#[cfg(specialize)]
 #[allow(unused)] // False positive
 fn hash<H: Hash, B: BuildHasher>(b: &H, build_hasher: &B) -> u64 {
     build_hasher.hash_one(b)
 }
 
-#[cfg(not(specialize))]
-#[allow(unused)] // False positive
-fn hash<H: Hash, B: BuildHasher>(b: &H, build_hasher: &B) -> u64 {
-    let mut hasher = build_hasher.build_hasher();
-    b.hash(&mut hasher);
-    hasher.finish()
-}
-
 #[test]
 fn test_bucket_distribution() {
-    let build_hasher = RandomState::with_seeds(1, 2, 3, 4);
+    let build_hasher = RandomState::<String>::with_seeds(1, 2, 3, 4);
     test_hash_common_words(&build_hasher);
+    let build_hasher = RandomState::<i32>::with_seeds(1, 2, 3, 4);
     let sequence: Vec<_> = (0..320000).collect();
     check_for_collisions(&build_hasher, &sequence, 32);
     let sequence: Vec<_> = (0..2560000).collect();
     check_for_collisions(&build_hasher, &sequence, 256);
     let sequence: Vec<_> = (0..320000).map(|i| i * 1024).collect();
     check_for_collisions(&build_hasher, &sequence, 32);
+    let build_hasher = RandomState::<u64>::with_seeds(1, 2, 3, 4);
     let sequence: Vec<_> = (0..2560000_u64).map(|i| i * 1024).collect();
     check_for_collisions(&build_hasher, &sequence, 256);
 }
@@ -239,7 +230,7 @@ fn test_lookup_by_borrowed_form() {
     macro_rules! check {
         ($borrowed:expr, $($key:ty),+) => {$(
             let key = <$key>::from($borrowed);
-            let build_hasher = RandomState::new();
+            let build_hasher = RandomState::<$key>::new();
             assert_eq!(
                 build_hasher.hash_one(&key),
                 build_hasher.hash_one($borrowed),
@@ -264,14 +255,14 @@ fn test_lookup_by_borrowed_form() {
 #[test]
 fn test_byte_dist() {
     use pcg_mwc::Mwc256XXA64;
-    use rand::{Rng, RngCore, SeedableRng};
+    use rand::{RngExt, SeedableRng};
 
     let mut r = Mwc256XXA64::seed_from_u64(0xe786_c22b_119c_1479);
     let mut lowest = 2.541;
     let mut highest = 2.541;
     for _round in 0..100 {
         let mut table: [bool; 256 * 8] = [false; 256 * 8];
-        let hasher = RandomState::with_seeds(r.gen(), r.gen(), r.gen(), r.gen());
+        let hasher = RandomState::<u64>::with_seeds(r.random(), r.random(), r.random(), r.random());
         for i in 0..128 {
             let mut keys: [u8; 8] = hasher.hash_one((i as u64) << 30).to_ne_bytes();
             //let mut keys = r.next_u64().to_ne_bytes(); //This is a control to test assert sensitivity.
@@ -313,7 +304,7 @@ fn test_byte_dist() {
 fn ahash_vec<H: Hash>(b: &Vec<H>) -> u64 {
     let mut total: u64 = 0;
     for item in b {
-        let mut hasher = RandomState::with_seeds(12, 34, 56, 78).build_hasher();
+        let mut hasher = RandomState::<H>::with_seeds(12, 34, 56, 78).build_hasher();
         item.hash(&mut hasher);
         total = total.wrapping_add(hasher.finish());
     }

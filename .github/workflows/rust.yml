@@ -88,12 +88,12 @@ jobs:
           toolchain: stable
           targets: armv7-unknown-linux-gnueabihf
       - run: cargo check --target armv7-unknown-linux-gnueabihf
-      - name: Install 1.85.0
+      - name: Install 1.89.0
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.85.0
+          toolchain: 1.89.0
           targets: armv7-unknown-linux-gnueabihf
-      - run: cargo +1.85.0 check --target armv7-unknown-linux-gnueabihf
+      - run: cargo +1.89.0 check --target armv7-unknown-linux-gnueabihf
   nightly_arm_aes:
     name: nightly-arm-aes
     runs-on: ubuntu-latest
@@ -115,7 +115,7 @@ jobs:
       - run: cargo test --features nightly-arm-aes --target armv7-unknown-linux-gnueabihf
   aarch64-apple-darwin:
     name: Aarch64 Apple Darwin
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -125,12 +125,39 @@ jobs:
       - run: cargo check --target aarch64-apple-darwin
       - run: cargo test
       - run: cargo test --no-default-features --features compile-time-rng
-      - name: Install 1.85.0
+      - name: Install 1.89.0
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.85.0
+          toolchain: 1.89.0
           targets: aarch64-apple-darwin
-      - run: cargo +1.85.0 check --target aarch64-apple-darwin
+      - run: cargo +1.89.0 check --target aarch64-apple-darwin
+  aarch64-nightly:
+    name: Aarch64 nightly
+    runs-on: macos-15
+    env:
+      RUSTFLAGS: -C target-cpu=native
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install latest nightly
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly
+          components: clippy
+      - name: check nightly
+        run: cargo check -Z msrv-policy
+      - name: test nightly
+        run: cargo test
+      - name: check serde
+        run: cargo check --features serde
+      - name: test serde
+        run: cargo test --features serde
+#  aarch64-debug:
+#    name: Debug Apple
+#    runs-on: macos-15
+#    steps:
+#      - uses: actions/checkout@v2
+#      - name: Setup upterm session
+#        uses: lhotari/action-upterm@v1
   i686-unknown-linux-gnu:
     name: Linux i686
     runs-on: ubuntu-latest
@@ -146,14 +173,14 @@ jobs:
       - run: cargo test --target i686-unknown-linux-gnu
       - name: check constrandom
         run: cargo check --no-default-features --features compile-time-rng --target i686-unknown-linux-gnu
-      - name: Install 1.85.0
+      - name: Install 1.89.0
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.85.0
+          toolchain: 1.89.0
           targets: i686-unknown-linux-gnu
-      - run: cargo +1.85.0 check --target i686-unknown-linux-gnu
+      - run: cargo +1.89.0 check --target i686-unknown-linux-gnu
       - name: check constrandom
-        run: cargo +1.85.0 check --no-default-features --features compile-time-rng --target i686-unknown-linux-gnu
+        run: cargo +1.89.0 check --no-default-features --features compile-time-rng --target i686-unknown-linux-gnu
   x86_64-unknown-linux-gnu:
     name: Linux x86_64
     runs-on: ubuntu-latest
@@ -169,13 +196,13 @@ jobs:
       - run: cargo test --target x86_64-unknown-linux-gnu
       - name: check constrandom
         run: cargo check --no-default-features --features compile-time-rng --target x86_64-unknown-linux-gnu
-      - name: Install 1.85.0
+      - name: Install 1.89.0
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.85.0
-      - run: cargo +1.85.0 check --target x86_64-unknown-linux-gnu
+          toolchain: 1.89.0
+      - run: cargo +1.89.0 check --target x86_64-unknown-linux-gnu
       - name: check constrandom
-        run: cargo +1.85.0 check --no-default-features --features compile-time-rng --target x86_64-unknown-linux-gnu
+        run: cargo +1.89.0 check --no-default-features --features compile-time-rng --target x86_64-unknown-linux-gnu
   riscv64gc-unknown-linux-gnu:
     name: Linux RISC-V 64
     runs-on: ubuntu-latest
@@ -198,22 +225,33 @@ jobs:
       - run: cargo test --target riscv64gc-unknown-linux-gnu
       - name: test constrandom
         run: cargo test --no-default-features --features compile-time-rng --target riscv64gc-unknown-linux-gnu
-      - name: Install 1.85.0
+      - name: Install 1.89.0
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.85.0
+          toolchain: 1.89.0
           targets: riscv64gc-unknown-linux-gnu
-      - run: cargo +1.85.0 check --target riscv64gc-unknown-linux-gnu
-  thumbv6m:
-    name: thumbv6m
+      - run: cargo +1.89.0 check --target riscv64gc-unknown-linux-gnu
+  bare-metal:
+    name: bare metal
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: stable
-          targets: thumbv6m-none-eabi
+          targets: thumbv6m-none-eabi, riscv32imc-unknown-none-elf, thumbv7em-none-eabihf
+      # Without atomic compare-and-swap.
       - run: cargo check --target thumbv6m-none-eabi --no-default-features
+      - run: cargo check --target riscv32imc-unknown-none-elf --no-default-features
+      - run: cargo check --target riscv32imc-unknown-none-elf --no-default-features --features compile-time-rng
+      - name: check atomic-polyfill
+        env:
+          RUSTFLAGS: --cfg portable_atomic_unsafe_assume_single_core
+        run: |
+          cargo check --target thumbv6m-none-eabi --no-default-features --features atomic-polyfill
+          cargo check --target riscv32imc-unknown-none-elf --no-default-features --features atomic-polyfill
+      # With atomic compare-and-swap.
+      - run: cargo check --target thumbv7em-none-eabihf --no-default-features
   wasm32-unknown-unknown:
     name: wasm
     runs-on: ubuntu-latest
@@ -233,3 +271,15 @@ jobs:
       with:
         toolchain: nightly
     - run: cargo build --manifest-path=no_std_test/Cargo.toml
+  miri:
+    name: Miri
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly
+          components: miri
+      - run: cargo miri test --lib -- specialize::test::test_pointers_hash_alike specialize::test::test_non_static_type_param test::test_non_zero_specialized test::test_specialize_reference_hash random_state::test
+      # The lock-free once cell used without `std`.
+      - run: "cargo miri test --lib --no-default-features -- once::"

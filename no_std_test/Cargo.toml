@@ -3,13 +3,13 @@
 [package]
 name = "no_std_test"
 version = "0.1.0"
-edition = "2018"
+edition = "2024"
 authors = ["Stephen Chung"]
 description = "no-std test application"
 
 [dependencies]
-ahash = { path = "../", default_features = false }
-wee_alloc = { version = "0.4.5", default_features = false }
+ahash = { path = "../", default-features = false }
+wee_alloc = { version = "0.4.5", default-features = false }
 
 [profile.dev]
 panic = "abort"
