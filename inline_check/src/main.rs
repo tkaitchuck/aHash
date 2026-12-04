@@ -8,7 +8,7 @@ use std::hint::black_box;
 macro_rules! sites {
     ($m:ident, $Map:ident, $K:ty, $Q:ty) => {
         pub mod $m {
-            pub type M = $Map<$K, u32, ahash::RandomState>;
+            pub type M = $Map<$K, u32, ahash::RandomState<$K>>;
             use super::*;
             #[inline(never)]
             pub fn get(m: &M, k: &$Q) -> Option<u32> {
@@ -68,33 +68,35 @@ pub mod direct {
     use std::hash::BuildHasher;
     use std::hint::black_box;
 
+    // Each state's type parameter is the owned key type of the map it would be used for, as in the maps above: `str`
+    // is hashed with `RandomState<String>`, and `[u8]` with `RandomState<Vec<u8>>`.
     #[inline(never)]
-    pub fn hash_u64(s: &RandomState, k: &u64) -> u64 {
+    pub fn hash_u64(s: &RandomState<u64>, k: &u64) -> u64 {
         s.hash_one(k)
     }
     #[inline(never)]
-    pub fn hash_pair(s: &RandomState, k: &(u64, u32)) -> u64 {
+    pub fn hash_pair(s: &RandomState<(u64, u32)>, k: &(u64, u32)) -> u64 {
         s.hash_one(k)
     }
     #[inline(never)]
-    pub fn hash_str(s: &RandomState, k: &str) -> u64 {
+    pub fn hash_str(s: &RandomState<String>, k: &str) -> u64 {
         s.hash_one(k)
     }
     #[inline(never)]
-    pub fn hash_bytes(s: &RandomState, k: &[u8]) -> u64 {
+    pub fn hash_bytes(s: &RandomState<Vec<u8>>, k: &[u8]) -> u64 {
         s.hash_one(k)
     }
     #[inline(never)]
-    pub fn hash_str_u32(s: &RandomState, k: &(String, u32)) -> u64 {
+    pub fn hash_str_u32(s: &RandomState<(String, u32)>, k: &(String, u32)) -> u64 {
         s.hash_one(k)
     }
     pub fn keep() {
         black_box((
-            hash_u64 as fn(&RandomState, &u64) -> u64,
-            hash_pair as fn(&RandomState, &(u64, u32)) -> u64,
-            hash_str as fn(&RandomState, &str) -> u64,
-            hash_bytes as fn(&RandomState, &[u8]) -> u64,
-            hash_str_u32 as fn(&RandomState, &(String, u32)) -> u64,
+            hash_u64 as fn(&RandomState<u64>, &u64) -> u64,
+            hash_pair as fn(&RandomState<(u64, u32)>, &(u64, u32)) -> u64,
+            hash_str as fn(&RandomState<String>, &str) -> u64,
+            hash_bytes as fn(&RandomState<Vec<u8>>, &[u8]) -> u64,
+            hash_str_u32 as fn(&RandomState<(String, u32)>, &(String, u32)) -> u64,
         ));
     }
 }
