@@ -26,6 +26,9 @@ jobs:
         run: cargo check
       - name: test
         run: cargo test
+      # (The check sets its own flags for each configuration, so this does not depend on the runner's CPU.)
+      - name: check map lookups hash inline
+        run: python3 inline_check/check.py
   nightly:
     name: nightly
     runs-on: ubuntu-latest
@@ -46,6 +49,7 @@ jobs:
         run: cargo check --features serde
       - name: test serde
         run: cargo test --features serde
+      # (The check sets its own flags for each configuration, so this does not depend on the runner's CPU.)
       - name: check map lookups hash inline
         run: python3 inline_check/check.py
   msrv:

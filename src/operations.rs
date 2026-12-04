@@ -212,7 +212,11 @@ pub(crate) fn pair(a: u128, b: u128) -> [u128; 2] {
 #[inline(always)]
 pub(crate) fn shift_in_byte(value: u128, next: u128) -> u128 {
     cfg_if::cfg_if! {
-        if #[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), target_feature = "sse2", not(miri)))] {
+        if #[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), target_feature = "ssse3", not(miri)))] {
+            // (One shuffle in the IR, where the shifts and `or` below are three: LLVM emits one `palignr` for
+            // either, but counts each IR instruction when it decides whether to inline.)
+            unsafe { transmute!(_mm_alignr_epi8(transmute!(next), transmute!(value), 1)) }
+        } else if #[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), target_feature = "sse2", not(miri)))] {
             unsafe {
                 transmute!(_mm_or_si128(
                     _mm_srli_si128(transmute!(value), 1),

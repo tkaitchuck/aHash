@@ -76,7 +76,7 @@ impl AHasher {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub(crate) fn from_random_state(rand_state: &RandomState) -> Self {
         let key1 = [rand_state.k0, rand_state.k1].convert();
         let key2 = [rand_state.k2, rand_state.k3].convert();
@@ -304,7 +304,7 @@ impl Hasher for AHasher {
         self.add_length(input.len());
         self.write_data(input);
     }
-    #[inline]
+    #[inline(always)]
     fn finish(&self) -> u64 {
         // Two stacks of three rounds from `chain`, so each 32 bits of output depend on eight last-round S-boxes.
         // (With one, the output difference for a fixed input difference is measurably non-uniform.) One decrypts, so

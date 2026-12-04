@@ -1,4 +1,5 @@
-//! Map lookups written the way a user of ahash writes them, for `check.py` to inspect in the built binary.
+//! Map lookups, and direct hashes, written the way a user of ahash writes them, for `check.py` to inspect in the built
+//! binary.
 //!
 //! Every map type is used from several functions, so no function on the hashing path has a single caller. (LLVM
 //! inlines a function with one caller whatever its size, which would hide a hash that is too big to inline.)
@@ -54,10 +55,49 @@ sites!(std_u64, Std, u64, u64);
 sites!(std_pair, Std, (u64, u32), (u64, u32));
 sites!(std_str, Std, String, str);
 sites!(std_bytes, Std, Vec<u8>, [u8]);
+sites!(std_str_u32, Std, (String, u32), (String, u32));
 sites!(hb_u64, Hb, u64, u64);
 sites!(hb_pair, Hb, (u64, u32), (u64, u32));
 sites!(hb_str, Hb, String, str);
 sites!(hb_bytes, Hb, Vec<u8>, [u8]);
+sites!(hb_str_u32, Hb, (String, u32), (String, u32));
+
+/// Hashes made by application code calling `hash_one` itself, with no map around it.
+pub mod direct {
+    use ahash::RandomState;
+    use std::hash::BuildHasher;
+    use std::hint::black_box;
+
+    #[inline(never)]
+    pub fn hash_u64(s: &RandomState, k: &u64) -> u64 {
+        s.hash_one(k)
+    }
+    #[inline(never)]
+    pub fn hash_pair(s: &RandomState, k: &(u64, u32)) -> u64 {
+        s.hash_one(k)
+    }
+    #[inline(never)]
+    pub fn hash_str(s: &RandomState, k: &str) -> u64 {
+        s.hash_one(k)
+    }
+    #[inline(never)]
+    pub fn hash_bytes(s: &RandomState, k: &[u8]) -> u64 {
+        s.hash_one(k)
+    }
+    #[inline(never)]
+    pub fn hash_str_u32(s: &RandomState, k: &(String, u32)) -> u64 {
+        s.hash_one(k)
+    }
+    pub fn keep() {
+        black_box((
+            hash_u64 as fn(&RandomState, &u64) -> u64,
+            hash_pair as fn(&RandomState, &(u64, u32)) -> u64,
+            hash_str as fn(&RandomState, &str) -> u64,
+            hash_bytes as fn(&RandomState, &[u8]) -> u64,
+            hash_str_u32 as fn(&RandomState, &(String, u32)) -> u64,
+        ));
+    }
+}
 
 fn main() {
     // Taking every site's address keeps them all, so none is removed as unused.
@@ -65,8 +105,11 @@ fn main() {
     std_pair::keep();
     std_str::keep();
     std_bytes::keep();
+    std_str_u32::keep();
     hb_u64::keep();
     hb_pair::keep();
     hb_str::keep();
     hb_bytes::keep();
+    hb_str_u32::keep();
+    direct::keep();
 }

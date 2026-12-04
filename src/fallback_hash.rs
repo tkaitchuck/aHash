@@ -76,7 +76,7 @@ impl AHasher {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     #[allow(dead_code)] // Is not called if non-fallback hash is used.
     pub(crate) fn from_random_state(rand_state: &RandomState) -> AHasher {
         let buffer = [rand_state.k0, rand_state.k1];
@@ -244,8 +244,8 @@ impl Hasher for AHasher {
     // is inlined stays small enough for LLVM to also inline the callers of `write`, such as `write_str`.)
     #[inline(always)]
     fn write(&mut self, input: &[u8]) {
+        self.add_length(input.len());
         if input.len() <= 16 {
-            self.add_length(input.len());
             // (One block for both lengths, so that there is one copy of it to inline.)
             let value = if input.len() > 8 {
                 [input.read_u64().0, input.read_last_u64()]
@@ -255,33 +255,48 @@ impl Hasher for AHasher {
             self.hash_in(value.convert());
         } else {
             // (Copies, so that the hasher's own address is not taken: Then it stays in registers on the other paths.)
-            let (mut keys, increments) = (stored_whole(self.keys), stored_whole(self.increments));
-            let (low, high) = write_over_16(self.buffer[0], self.buffer[1], &mut keys, &increments, input);
-            self.keys = keys;
+            let mut secrets = Secrets {
+                keys: stored_whole(self.keys),
+                increments: stored_whole(self.increments),
+            };
+            let (low, high) = write_over_16(self.buffer[0], self.buffer[1], &mut secrets, input);
+            self.keys = secrets.keys;
             self.buffer = [low, high];
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn finish(&self) -> u64 {
         let rot = (self.buffer[0] & 63) as u32;
         folded_multiply(self.buffer[0], self.buffer[1]).rotate_left(rot)
     }
 }
 
-/// [AHasher::write] for more than 16 bytes: Takes the buffer and returns it updated, and steps `keys`.
+/// The keys and increments of an [AHasher], which [write_over_16] steps.
+struct Secrets {
+    keys: [u64; 2],
+    increments: [u64; 2],
+}
+
+/// The data step of [AHasher::write] for more than 16 bytes, after its length step: Takes the buffer and returns it
+/// updated, and steps the keys in `secrets`; the increments are only read.
 ///
 /// (The buffer goes both ways in registers: As a `[u64; 2]` it would go through memory. The keys and increments go
-/// by reference: By value there would be more arguments than registers to pass them in.)
+/// by one reference: By value there would be more arguments than registers to pass them in, and each argument adds
+/// to the cost of inlining every caller.)
 #[inline(never)]
-fn write_over_16(low: u64, high: u64, keys: &mut [u64; 2], increments: &[u64; 2], data: &[u8]) -> (u64, u64) {
+fn write_over_16(low: u64, high: u64, secrets: &mut Secrets, data: &[u8]) -> (u64, u64) {
     debug_assert!(data.len() > 16);
+    if data.len() <= 16 {
+        // SAFETY: `write` takes this path only for more than 16 bytes. (Without it the reads of the 17-32 byte path
+        // keep a bounds check, and its panic makes this a function which calls, so every call would push and pop.)
+        unsafe { core::hint::unreachable_unchecked() }
+    }
     let mut hasher = AHasher {
         buffer: [low, high],
-        keys: *keys,
-        increments: *increments,
+        keys: secrets.keys,
+        increments: secrets.increments,
     };
-    hasher.add_length(data.len());
     //A 'binary search' on sizes reduces the number of comparisons.
     if data.len() > 32 {
         if data.len() > 64 {
@@ -297,7 +312,7 @@ fn write_over_16(low: u64, high: u64, keys: &mut [u64; 2], increments: &[u64; 2]
         //len 17-32
         hasher.hash_in_2(data.read_u128().0, data.read_last_u128());
     }
-    *keys = hasher.keys;
+    secrets.keys = hasher.keys;
     (hasher.buffer[0], hasher.buffer[1])
 }
 
