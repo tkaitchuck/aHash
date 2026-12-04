@@ -282,14 +282,14 @@ struct Secrets {
     increments: [u64; 2],
 }
 
-/// The data step of [AHasher::write] for more than 16 bytes, after its length step: Takes the buffer and returns it
-/// updated, and steps the keys in `secrets`; the increments are only read.
+/// The data step of [AHasher::write] and [AHasherBytes::write] for more than 16 bytes, after their length step: Takes
+/// the buffer and returns it updated, and steps the keys in `secrets`; the increments are only read.
 ///
 /// (The buffer goes both ways in registers: As a `[u64; 2]` it would go through memory. The keys and increments go
 /// by one reference: By value there would be more arguments than registers to pass them in, and each argument adds
 /// to the cost of inlining every caller.)
 #[inline(never)]
-fn write_over_16(low: u64, high: u64, secrets: &mut Secrets, data: &[u8]) -> (u64, u64) {
+fn write_over_16(low: u64, high: u64, secrets: &mut Secrets, mut data: &[u8]) -> (u64, u64) {
     debug_assert!(data.len() > 16);
     if data.len() <= 16 {
         // SAFETY: `write` takes this path only for more than 16 bytes. (Without it the reads of the 17-32 byte path
@@ -419,13 +419,13 @@ impl Hasher for AHasherBytes {
             if bytes.len() <= 16 {
                 hasher.hash_in([bytes.read_u64().0, bytes.read_last_u64()].convert())
             } else {
-                let (low, high) = write_data_over_16(
-                    hasher.buffer[0],
-                    hasher.buffer[1],
-                    &mut hasher.keys,
-                    &hasher.increments,
-                    bytes,
-                );
+                // (Copies, as in `AHasher::write`, so that the hasher's own address is not taken.)
+                let mut secrets = Secrets {
+                    keys: stored_whole(hasher.keys),
+                    increments: stored_whole(hasher.increments),
+                };
+                let (low, high) = write_over_16(hasher.buffer[0], hasher.buffer[1], &mut secrets, bytes);
+                hasher.keys = secrets.keys;
                 hasher.buffer = [low, high];
             }
         } else {
