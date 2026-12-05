@@ -1,0 +1,22 @@
+[workspace]
+
+[package]
+name = "inline_check"
+version = "0.1.0"
+edition = "2024"
+description = "Checks that map lookups compute ahash's hash inline. Run check.py."
+publish = false
+
+[dependencies]
+ahash = { path = "../" }
+hashbrown = "0.17.2"
+
+[profile.release]
+debug = false
+
+# The same, linked with fat LTO. LTO puts every caller of a function in one module, where a function used from
+# several places gets no "only caller" inlining bonus.
+[profile.lto]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
