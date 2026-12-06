@@ -52,11 +52,13 @@ use hashbrown::HashMap as Hb;
 use std::collections::HashMap as Std;
 
 sites!(std_u64, Std, u64, u64);
+sites!(std_u32, Std, u32, u32);
 sites!(std_pair, Std, (u64, u32), (u64, u32));
 sites!(std_str, Std, String, str);
 sites!(std_bytes, Std, Vec<u8>, [u8]);
 sites!(std_str_u32, Std, (String, u32), (String, u32));
 sites!(hb_u64, Hb, u64, u64);
+sites!(hb_u32, Hb, u32, u32);
 sites!(hb_pair, Hb, (u64, u32), (u64, u32));
 sites!(hb_str, Hb, String, str);
 sites!(hb_bytes, Hb, Vec<u8>, [u8]);
@@ -72,6 +74,10 @@ pub mod direct {
     // is hashed with `RandomState<String>`, and `[u8]` with `RandomState<Vec<u8>>`.
     #[inline(never)]
     pub fn hash_u64(s: &RandomState<u64>, k: &u64) -> u64 {
+        s.hash_one(k)
+    }
+    #[inline(never)]
+    pub fn hash_u32(s: &RandomState<u32>, k: &u32) -> u64 {
         s.hash_one(k)
     }
     #[inline(never)]
@@ -93,6 +99,7 @@ pub mod direct {
     pub fn keep() {
         black_box((
             hash_u64 as fn(&RandomState<u64>, &u64) -> u64,
+            hash_u32 as fn(&RandomState<u32>, &u32) -> u64,
             hash_pair as fn(&RandomState<(u64, u32)>, &(u64, u32)) -> u64,
             hash_str as fn(&RandomState<String>, &str) -> u64,
             hash_bytes as fn(&RandomState<Vec<u8>>, &[u8]) -> u64,
@@ -104,11 +111,13 @@ pub mod direct {
 fn main() {
     // Taking every site's address keeps them all, so none is removed as unused.
     std_u64::keep();
+    std_u32::keep();
     std_pair::keep();
     std_str::keep();
     std_bytes::keep();
     std_str_u32::keep();
     hb_u64::keep();
+    hb_u32::keep();
     hb_pair::keep();
     hb_str::keep();
     hb_bytes::keep();

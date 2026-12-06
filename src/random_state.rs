@@ -228,9 +228,10 @@ cfg_if::cfg_if! {
 /// # Type parameter
 /// `RandomState<T>` takes the type of the items to be hashed, `T`.
 /// This selects the algorithm that is used for hashing. The item passed to `hash_one` does
-/// not have to be this exact type, but must hash similarly. For example:
+/// not have to be this exact type, but must hash the same as one. For example:
 /// * `T` can be `String` and any of `&str`, `Box<str>`, `Rc<str>` and `Arc<str>` etc. could be hashed.
 /// * `T` could be `Vec<u8>` and any of  `&[u8]`, `Box<[u8]>`, `Rc<[u8]>` and `Arc<[u8]>` or their references could be passed.
+/// * `T` could be `u64`, and  a `&u64`, `Box<u64>` etc. could be hashed.
 ///
 /// Using `T` as a different type is useful for avoiding the need to declare lifetimes.
 ///
@@ -244,8 +245,8 @@ cfg_if::cfg_if! {
 /// assert_eq!(v1, v2);
 /// ```
 ///
-/// If the value passed to the hasher does not hash similarly to `T`, the resulting hash may be
-/// computed slower than a matching type, or be of lower quality. But it will not panic.
+/// For a value that does not hash the same as a `T`, the only promise is that `hash_one` will not panic.
+/// It may produce hashes slowly or produce hashes which collide.
 ///
 /// If you wish to hash items of heterogeneous types use `RandomState<()>`. This will use a generic
 /// algorithm which will work well for any type.
@@ -521,7 +522,7 @@ impl<T: ?Sized> BuildHasher for RandomState<T> {
     /// [Hasher]: std::hash::Hasher
     /// [BuildHasher]: std::hash::BuildHasher
     /// [HashMap]: std::collections::HashMap
-    #[inline]
+    #[inline(always)]
     fn build_hasher(&self) -> AHasher {
         AHasher::from_random_state(self)
     }
