@@ -2,7 +2,6 @@ use crate::RandomState;
 use crate::operations::multiply_halves;
 use core::hash::{BuildHasher, Hasher};
 
-
 /// Do you need multipliers? Why yes, we have bespoke artisanal multipliers hewn for this very niche:
 ///
 /// Our number have all the properties:
@@ -27,8 +26,6 @@ use core::hash::{BuildHasher, Hasher};
 ///
 /// Final selection was based on metrics weighted by their statistical ability to predict the poor SMHasher scores of eliminated values
 const MULTIPLES: [u64; 2] = [0x96B4_8C55_269C_A6B3, 0xD6A9_4B2C_CD55_6BA5];
-
-
 
 /// The hasher for integers of at most 64 bits.
 /// such as `u64`, `&i32` or `char`. The same with and without AES.
