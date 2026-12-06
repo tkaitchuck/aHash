@@ -14,7 +14,7 @@ readme = "README.md"
 default = ["std"]
 std = ["ahash/std"]
 compile-time-rng = ["ahash/compile-time-rng"]
-# For a nightly compiler: Turns on what the other hashers only do on nightly. (aHash detects nightly by itself.)
+# For a nightly compiler: Turns on what the other hashers only do on nightly. (aHash does not need nightly.)
 nightly = ["foldhash/nightly", "rapidhash/nightly", "rustc-hash/nightly"]
 
 [[bench]]

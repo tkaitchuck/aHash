@@ -231,6 +231,7 @@ cfg_if::cfg_if! {
 /// not have to be this exact type, but must hash the same as one. For example:
 /// * `T` can be `String` and any of `&str`, `Box<str>`, `Rc<str>` and `Arc<str>` etc. could be hashed.
 /// * `T` could be `Vec<u8>` and any of  `&[u8]`, `Box<[u8]>`, `Rc<[u8]>` and `Arc<[u8]>` or their references could be passed.
+/// * `T` could be `u64`, and  a `&u64`, `Box<u64>` etc. could be hashed.
 ///
 /// Using `T` as a different type is useful for avoiding the need to declare lifetimes.
 ///
@@ -521,7 +522,7 @@ impl<T: ?Sized> BuildHasher for RandomState<T> {
     /// [Hasher]: std::hash::Hasher
     /// [BuildHasher]: std::hash::BuildHasher
     /// [HashMap]: std::collections::HashMap
-    #[inline]
+    #[inline(always)]
     fn build_hasher(&self) -> AHasher {
         AHasher::from_random_state(self)
     }
@@ -565,7 +566,7 @@ impl<T: ?Sized> BuildHasher for RandomState<T> {
     /// implementation of [`Hash`].  The way to create a combined hash of
     /// multiple values is to call [`Hash::hash`] multiple times using the same
     /// [`Hasher`], not to call this method repeatedly and combine the results.
-    #[inline]
+    #[inline(always)]
     fn hash_one<V: Hash>(&self, x: V) -> u64 {
         crate::specialize::hash_one(self, &x)
     }
@@ -605,7 +606,7 @@ impl<T: ?Sized> BuildHasher for SmallState<T> {
     /// [Hasher]: std::hash::Hasher
     /// [BuildHasher]: std::hash::BuildHasher
     /// [HashMap]: std::collections::HashMap
-    #[inline]
+    #[inline(always)]
     fn build_hasher(&self) -> AHasher {
         AHasher::from_random_state(&self.random_state())
     }
@@ -649,7 +650,7 @@ impl<T: ?Sized> BuildHasher for SmallState<T> {
     /// implementation of [`Hash`].  The way to create a combined hash of
     /// multiple values is to call [`Hash::hash`] multiple times using the same
     /// [`Hasher`], not to call this method repeatedly and combine the results.
-    #[inline]
+    #[inline(always)]
     fn hash_one<V: Hash>(&self, x: V) -> u64 {
         crate::specialize::hash_one(&self.random_state(), &x)
     }
