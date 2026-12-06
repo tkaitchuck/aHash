@@ -156,9 +156,13 @@ impl RandomSource for DefaultRandomSource {
     cfg_if::cfg_if! {
         if #[cfg(all(target_arch = "arm", target_os = "none"))] {
             fn gen_hasher_seed(&self) -> usize {
-                let stack = self as *const _ as usize;
+                // The load and store are not one operation, so a caller which preempts another can read the same
+                // count. They run at different stack addresses, which mostly keeps their seeds apart.
+                // (Not `black_box`, which needs a newer compiler than the minimum supported one.)
+                let local = 0_u8;
+                let stack = &local as *const u8 as usize;
                 let previous = self.counter.load(Ordering::Relaxed);
-                let new = previous.wrapping_add(stack);
+                let new = previous.wrapping_add(stack | 1);
                 self.counter.store(new, Ordering::Relaxed);
                 new
             }
