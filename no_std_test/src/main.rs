@@ -13,9 +13,9 @@ use core::hash::{Hash, Hasher};
 #[cfg(all(windows, target_env = "msvc"))]
 #[link(name = "msvcrt")]
 #[link(name = "libcmt")]
-extern "C" {}
+unsafe extern "C" {}
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 fn main(_argc: isize, _argv: *const *const u8) -> isize {
 	let mut h: ahash::AHasher = Default::default();
 	42_i32.hash(&mut h);
@@ -33,17 +33,17 @@ fn rust_begin_panic(_: &core::panic::PanicInfo) -> ! {
     loop {}
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 extern "C" fn _rust_eh_personality() {}
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 extern "C" fn rust_eh_personality() {}
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 extern "C" fn rust_eh_register_frames() {}
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 extern "C" fn rust_eh_unregister_frames() {}
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 extern "C" fn _Unwind_Resume() {}

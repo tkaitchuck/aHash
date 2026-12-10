@@ -71,11 +71,23 @@ fn string_keys() -> Vec<String> {
 }
 
 fn bench_hasher<B: BuildHasher>(c: &mut Criterion, name: &str, new_builder: impl Fn() -> B) {
-    let builder = new_builder();
+    bench_hasher_by_type(c, name, &new_builder, &new_builder);
+}
+
+/// Like `bench_hasher`, but with separate builders for the `u64` and the string benchmarks. aHash picks its algorithm
+/// from the type parameter of its `RandomState`, so it needs one for each key type.
+fn bench_hasher_by_type<I: BuildHasher, S: BuildHasher>(
+    c: &mut Criterion,
+    name: &str,
+    new_int_builder: impl Fn() -> I,
+    new_string_builder: impl Fn() -> S,
+) {
+    let builder = new_int_builder();
     let int: u64 = 0x1234_5678_9abc_def0;
     c.benchmark_group("u64")
         .bench_function(name, |bencher| bencher.iter(|| builder.hash_one(black_box(&int))));
 
+    let builder = new_string_builder();
     let mut group = c.benchmark_group("string");
     for len in STRING_LENGTHS {
         let string = create_string(len);
@@ -87,7 +99,7 @@ fn bench_hasher<B: BuildHasher>(c: &mut Criterion, name: &str, new_builder: impl
 
     // One iteration looks up every key once, so these times are for `MAP_KEYS` lookups.
     let keys = int_keys();
-    let mut map = hashbrown::HashMap::with_hasher(new_builder());
+    let mut map = hashbrown::HashMap::with_hasher(new_int_builder());
     map.extend(keys.iter().map(|k| (*k, *k)));
     c.benchmark_group("map-u64").bench_function(name, |bencher| {
         bencher.iter(|| {
@@ -100,7 +112,7 @@ fn bench_hasher<B: BuildHasher>(c: &mut Criterion, name: &str, new_builder: impl
     });
 
     let keys = string_keys();
-    let mut map = hashbrown::HashMap::with_hasher(new_builder());
+    let mut map = hashbrown::HashMap::with_hasher(new_string_builder());
     map.extend(keys.iter().map(|k| (k.clone(), k.len())));
     c.benchmark_group("map-string").bench_function(name, |bencher| {
         bencher.iter(|| {
@@ -120,7 +132,7 @@ fn compare(c: &mut Criterion) {
     } else {
         "aHash-fallback"
     };
-    bench_hasher(c, ahash_name, || ahash::RandomState::new());
+    bench_hasher_by_type(c, ahash_name, ahash::RandomState::<u64>::new, ahash::RandomState::<String>::new);
     bench_hasher(c, "foldhash-fast", || foldhash::fast::RandomState::default());
     bench_hasher(c, "foldhash-quality", || foldhash::quality::RandomState::default());
     bench_hasher(c, "rapidhash-fast", || rapidhash::fast::RandomState::default());

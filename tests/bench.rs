@@ -1,17 +1,15 @@
-#![cfg_attr(specialize, feature(build_hasher_simple_hash_one))]
-
 use ahash::{AHasher, RandomState};
 use criterion::*;
 use fxhash::FxHasher;
-use rand::Rng;
+use rand::RngExt;
 use std::collections::hash_map::DefaultHasher;
-use std::hash::{BuildHasherDefault, Hash, Hasher};
+use std::hash::{BuildHasher, BuildHasherDefault, Hash, Hasher};
 use std::hint::black_box;
 
 const AHASH_IMPL: &str = if cfg!(aes_hash) { "aeshash" } else { "fallbackhash" };
 
 fn ahash<H: Hash>(b: &H) -> u64 {
-    let build_hasher = RandomState::with_seeds(1, 2, 3, 4);
+    let build_hasher = RandomState::<H>::with_seeds(1, 2, 3, 4);
     build_hasher.hash_one(b)
 }
 
@@ -60,12 +58,12 @@ macro_rules! bench_inputs {
         // Number of iterations per batch should be high enough to hide timing overhead.
         let size = BatchSize::NumIterations(50_000);
 
-        let mut rng = rand::thread_rng();
-        $group.bench_function("u8", |b| b.iter_batched(|| rng.gen::<u8>(), |v| $hash(&v), size));
-        $group.bench_function("u16", |b| b.iter_batched(|| rng.gen::<u16>(), |v| $hash(&v), size));
-        $group.bench_function("u32", |b| b.iter_batched(|| rng.gen::<u32>(), |v| $hash(&v), size));
-        $group.bench_function("u64", |b| b.iter_batched(|| rng.gen::<u64>(), |v| $hash(&v), size));
-        $group.bench_function("u128", |b| b.iter_batched(|| rng.gen::<u128>(), |v| $hash(&v), size));
+        let mut rng = rand::rng();
+        $group.bench_function("u8", |b| b.iter_batched(|| rng.random::<u8>(), |v| $hash(&v), size));
+        $group.bench_function("u16", |b| b.iter_batched(|| rng.random::<u16>(), |v| $hash(&v), size));
+        $group.bench_function("u32", |b| b.iter_batched(|| rng.random::<u32>(), |v| $hash(&v), size));
+        $group.bench_function("u64", |b| b.iter_batched(|| rng.random::<u64>(), |v| $hash(&v), size));
+        $group.bench_function("u128", |b| b.iter_batched(|| rng.random::<u128>(), |v| $hash(&v), size));
         $group.bench_with_input("strings", &gen_strings(), |b, s| b.iter(|| $hash(black_box(s))));
     };
 }
@@ -123,7 +121,7 @@ fn bench_map(c: &mut Criterion) {
         });
         group.bench_function("aHash-hashBrown-explicit", |b| {
             b.iter(|| {
-                let hm: hashbrown::HashMap<i32, i32, RandomState> = (0..1_000_000).map(|i| (i, i)).collect();
+                let hm: hashbrown::HashMap<i32, i32, RandomState<i32>> = (0..1_000_000).map(|i| (i, i)).collect();
                 let mut sum = 0;
                 for i in 0..1_000_000 {
                     if let Some(x) = hm.get(&i) {
@@ -145,7 +143,8 @@ fn bench_map(c: &mut Criterion) {
         });
         group.bench_function("aHash-rand", |b| {
             b.iter(|| {
-                let hm: std::collections::HashMap<i32, i32, RandomState> = (0..1_000_000).map(|i| (i, i)).collect();
+                let hm: std::collections::HashMap<i32, i32, RandomState<i32>> =
+                    (0..1_000_000).map(|i| (i, i)).collect();
                 let mut sum = 0;
                 for i in 0..1_000_000 {
                     if let Some(x) = hm.get(&i) {

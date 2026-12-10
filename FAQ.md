@@ -124,7 +124,8 @@ There are efforts to build a secure hash function that uses AES-NI for accelerat
 
 AHash uses a number of tricks. 
 
-One trick is taking advantage of specialization. If aHash is compiled on nightly it will take advantage of a specialized hash implementation for integers.
+One trick is specialization. The `BuildHasher` implementation takes a generic type `T` for the type to be hashed.
+This allows implementing type-specific hasher implementations which can provide better performance.
 
 Another is taking advantage of hardware instructions.
 When it is available aHash uses AES rounds using the AES-NI instruction. AES-NI is very fast (on an intel i7-6700 it 

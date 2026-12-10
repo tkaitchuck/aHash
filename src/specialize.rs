@@ -1,216 +1,283 @@
+//! Picks the hasher for [RandomState::hash_one] from the type parameter of the state, on stable Rust.
+//!
+//! The choice compares `TypeId`s, which are constants, so it folds away wherever `hash_one` is inlined: Each caller
+//! is left with only the hasher for its type.
+
 use crate::RandomState;
-use core::hash::BuildHasher;
-use core::hash::Hash;
-use core::hash::Hasher;
+#[cfg(aes_hash)]
+use crate::aes_hash::{AHasherBytes, AHasherStr};
+#[cfg(not(aes_hash))]
+use crate::fallback_hash::{AHasherBytes, AHasherStr};
+use core::any::TypeId;
+use core::hash::{BuildHasher, Hash, Hasher};
+use core::marker::PhantomData;
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std as alloc;
 
-#[cfg(specialize)]
+use alloc::boxed::Box;
+use alloc::rc::Rc;
 use alloc::string::String;
-#[cfg(specialize)]
+#[cfg(target_has_atomic = "ptr")]
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-/// Provides a way to get an optimized hasher for a given data type.
-/// Rather than using a Hasher generically which can hash any value, this provides a way to get a specialized hash
-/// for a specific type. So this may be faster for primitive types.
-pub(crate) trait CallHasher {
-    // Every impl is `#[inline(always)]`, so that no call stays between a map lookup and the hash
-    // (`inline_check/check.py` tests this).
-    fn get_hash<H: Hash + ?Sized>(value: &H, random_state: &RandomState) -> u64;
+trait NonStaticAny {
+    fn get_type_id(&self) -> TypeId
+    where
+        Self: 'static;
 }
 
-#[cfg(not(specialize))]
-impl<T> CallHasher for T
-where
-    T: Hash + ?Sized,
-{
+impl<T: ?Sized> NonStaticAny for PhantomData<T> {
     #[inline(always)]
-    fn get_hash<H: Hash + ?Sized>(value: &H, random_state: &RandomState) -> u64 {
-        let mut hasher = random_state.build_hasher();
+    fn get_type_id(&self) -> TypeId
+    where
+        Self: 'static,
+    {
+        TypeId::of::<T>()
+    }
+}
+
+/// The `TypeId` of `T` with its lifetimes erased, so `&'a str` has the id of `&'static str`.
+#[inline(always)]
+fn type_id_of<T: ?Sized>() -> TypeId {
+    let phantom = PhantomData::<T>;
+    let erased: &dyn NonStaticAny = &phantom;
+    // SAFETY: Only the lifetime of the trait object changes. `TypeId` does not depend on lifetimes, and nothing but
+    // the id is used.
+    let erased: &(dyn NonStaticAny + 'static) = unsafe { core::mem::transmute(erased) };
+    erased.get_type_id()
+}
+
+/// Whether `T` is `U` or `&U`, ignoring lifetimes.
+#[inline(always)]
+fn is<T: ?Sized, U: ?Sized + 'static>() -> bool {
+    type_id_of::<T>() == TypeId::of::<U>() || type_id_of::<T>() == TypeId::of::<&'static U>()
+}
+
+/// Types whose `Hash` is that of `str`.
+#[inline(always)]
+fn is_string_like<T: ?Sized>() -> bool {
+    #[cfg(target_has_atomic = "ptr")]
+    if is::<T, Arc<str>>() {
+        return true;
+    }
+    is::<T, str>() || is::<T, String>() || is::<T, &'static str>() || is::<T, Box<str>>() || is::<T, Rc<str>>()
+}
+
+/// Types whose `Hash` is that of `[u8]`.
+#[inline(always)]
+fn is_bytes_like<T: ?Sized>() -> bool {
+    #[cfg(target_has_atomic = "ptr")]
+    if is::<T, Arc<[u8]>>() {
+        return true;
+    }
+    is::<T, [u8]>() || is::<T, Vec<u8>>() || is::<T, &'static [u8]>() || is::<T, Box<[u8]>>() || is::<T, Rc<[u8]>>()
+}
+
+// Not `state.hash_one(value)`: `RandomState::hash_one` dispatches here, so that would recurse.
+#[allow(clippy::manual_hash_one)]
+#[inline(always)]
+fn hash_generic<T: ?Sized, V: Hash + ?Sized>(state: &RandomState<T>, value: &V) -> u64 {
+    let mut hasher = state.build_hasher();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// [RandomState::hash_one], with the hasher for `T`.
+#[inline(always)]
+pub(crate) fn hash_one<T: ?Sized, V: Hash + ?Sized>(state: &RandomState<T>, value: &V) -> u64 {
+    if is_string_like::<T>() {
+        state.hash_as_str(value)
+    } else if is_bytes_like::<T>() {
+        state.hash_as_bytes(value)
+    } else {
+        hash_generic(state, value)
+    }
+}
+
+impl<T: ?Sized> RandomState<T> {
+    #[inline(always)]
+    fn hash_as_str<V: Hash + ?Sized>(&self, value: &V) -> u64 {
+        let mut hasher = AHasherStr(self.build_hasher());
         value.hash(&mut hasher);
         hasher.finish()
     }
-}
 
-#[cfg(specialize)]
-impl<T> CallHasher for T
-where
-    T: Hash + ?Sized,
-{
     #[inline(always)]
-    default fn get_hash<H: Hash + ?Sized>(value: &H, random_state: &RandomState) -> u64 {
-        let mut hasher = random_state.build_hasher();
+    fn hash_as_bytes<V: Hash + ?Sized>(&self, value: &V) -> u64 {
+        let mut hasher = AHasherBytes(self.build_hasher());
         value.hash(&mut hasher);
         hasher.finish()
-    }
-}
-
-macro_rules! call_hasher_impl_u64 {
-    ($typ:ty) => {
-        #[cfg(specialize)]
-        impl CallHasher for $typ {
-            #[inline(always)]
-            fn get_hash<H: Hash + ?Sized>(value: &H, random_state: &RandomState) -> u64 {
-                random_state.hash_as_u64(value)
-            }
-        }
-    };
-}
-call_hasher_impl_u64!(u8);
-call_hasher_impl_u64!(u16);
-call_hasher_impl_u64!(u32);
-call_hasher_impl_u64!(u64);
-call_hasher_impl_u64!(i8);
-call_hasher_impl_u64!(i16);
-call_hasher_impl_u64!(i32);
-call_hasher_impl_u64!(i64);
-call_hasher_impl_u64!(&u8);
-call_hasher_impl_u64!(&u16);
-call_hasher_impl_u64!(&u32);
-call_hasher_impl_u64!(&u64);
-call_hasher_impl_u64!(&i8);
-call_hasher_impl_u64!(&i16);
-call_hasher_impl_u64!(&i32);
-call_hasher_impl_u64!(&i64);
-
-macro_rules! call_hasher_impl_fixed_length {
-    ($typ:ty) => {
-        #[cfg(specialize)]
-        impl CallHasher for $typ {
-            #[inline(always)]
-            fn get_hash<H: Hash + ?Sized>(value: &H, random_state: &RandomState) -> u64 {
-                random_state.hash_as_fixed_length(value)
-            }
-        }
-    };
-}
-
-call_hasher_impl_fixed_length!(u128);
-call_hasher_impl_fixed_length!(i128);
-call_hasher_impl_fixed_length!(usize);
-call_hasher_impl_fixed_length!(isize);
-call_hasher_impl_fixed_length!(&u128);
-call_hasher_impl_fixed_length!(&i128);
-call_hasher_impl_fixed_length!(&usize);
-call_hasher_impl_fixed_length!(&isize);
-
-#[cfg(specialize)]
-impl CallHasher for [u8] {
-    #[inline(always)]
-    fn get_hash<H: Hash + ?Sized>(value: &H, random_state: &RandomState) -> u64 {
-        random_state.hash_as_str(value)
-    }
-}
-
-#[cfg(specialize)]
-impl CallHasher for Vec<u8> {
-    #[inline(always)]
-    fn get_hash<H: Hash + ?Sized>(value: &H, random_state: &RandomState) -> u64 {
-        random_state.hash_as_str(value)
-    }
-}
-
-#[cfg(specialize)]
-impl CallHasher for str {
-    #[inline(always)]
-    fn get_hash<H: Hash + ?Sized>(value: &H, random_state: &RandomState) -> u64 {
-        random_state.hash_as_str(value)
-    }
-}
-
-#[cfg(all(specialize))]
-impl CallHasher for String {
-    #[inline(always)]
-    fn get_hash<H: Hash + ?Sized>(value: &H, random_state: &RandomState) -> u64 {
-        random_state.hash_as_str(value)
     }
 }
 
 #[cfg(test)]
 mod test {
     use super::*;
-    use crate::*;
+    use alloc::borrow::ToOwned;
+    use alloc::string::ToString;
 
-    #[test]
-    #[cfg(specialize)]
-    pub fn test_specialized_invoked() {
-        let build_hasher = RandomState::with_seeds(1, 2, 3, 4);
-        let shortened = u64::get_hash(&0, &build_hasher);
-        let mut hasher = AHasher::new_with_keys(1, 2);
-        0_u64.hash(&mut hasher);
-        assert_ne!(hasher.finish(), shortened);
+    /// A pointer from outside the standard library, whose `Hash` forwards.
+    struct Pointer<T: ?Sized>(Box<T>);
+
+    impl<T: Hash + ?Sized> Hash for Pointer<T> {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            (*self.0).hash(state)
+        }
     }
 
-    /// Tests that some non-trivial transformation takes place.
+    fn state<T: ?Sized>() -> RandomState<T> {
+        RandomState::with_seeds(1, 2, 3, 4)
+    }
+
+    /// The hashes under one state of a string through every pointer to it.
+    fn string_hashes<T: ?Sized>(state: &RandomState<T>, s: &str) -> [u64; 9] {
+        let string = s.to_string();
+        [
+            state.hash_one(s),
+            state.hash_one(&s),
+            state.hash_one(&&s),
+            state.hash_one(&string),
+            state.hash_one(string.clone()),
+            state.hash_one(Box::<str>::from(s)),
+            state.hash_one(Rc::<str>::from(s)),
+            state.hash_one(Pointer::<str>(s.into())),
+            state.hash_one(Pointer(Box::new(string))),
+        ]
+    }
+
+    fn bytes_hashes<T: ?Sized>(state: &RandomState<T>, b: &[u8]) -> [u64; 9] {
+        let vec = b.to_owned();
+        [
+            state.hash_one(b),
+            state.hash_one(&b),
+            state.hash_one(&&b),
+            state.hash_one(&vec),
+            state.hash_one(vec.clone()),
+            state.hash_one(Box::<[u8]>::from(b)),
+            state.hash_one(Rc::<[u8]>::from(b)),
+            state.hash_one(Pointer::<[u8]>(b.into())),
+            state.hash_one(Pointer(Box::new(vec))),
+        ]
+    }
+
+    /// A value hashes the same through any pointer to it, and under any state for its kind of key, so a map keyed
+    /// by one can be searched with another.
     #[test]
-    pub fn test_input_processed() {
-        let build_hasher = RandomState::with_seeds(2, 2, 2, 2);
-        assert_ne!(0, u64::get_hash(&0, &build_hasher));
-        assert_ne!(1, u64::get_hash(&0, &build_hasher));
-        assert_ne!(2, u64::get_hash(&0, &build_hasher));
-        assert_ne!(3, u64::get_hash(&0, &build_hasher));
-        assert_ne!(4, u64::get_hash(&0, &build_hasher));
-        assert_ne!(5, u64::get_hash(&0, &build_hasher));
-
-        assert_ne!(0, u64::get_hash(&1, &build_hasher));
-        assert_ne!(1, u64::get_hash(&1, &build_hasher));
-        assert_ne!(2, u64::get_hash(&1, &build_hasher));
-        assert_ne!(3, u64::get_hash(&1, &build_hasher));
-        assert_ne!(4, u64::get_hash(&1, &build_hasher));
-        assert_ne!(5, u64::get_hash(&1, &build_hasher));
-
-        let xored = u64::get_hash(&0, &build_hasher) ^ u64::get_hash(&1, &build_hasher);
-        assert_ne!(0, xored);
-        assert_ne!(1, xored);
-        assert_ne!(2, xored);
-        assert_ne!(3, xored);
-        assert_ne!(4, xored);
-        assert_ne!(5, xored);
+    fn test_pointers_hash_alike() {
+        for s in [
+            "",
+            "a",
+            "test",
+            "a string longer than sixteen bytes",
+            &"long".repeat(50),
+        ] {
+            let expected = state::<String>().hash_one(s);
+            let states = [
+                string_hashes(&state::<str>(), s),
+                string_hashes(&state::<String>(), s),
+                string_hashes(&state::<&str>(), s),
+                string_hashes(&state::<&String>(), s),
+                string_hashes(&state::<Box<str>>(), s),
+                string_hashes(&state::<Rc<str>>(), s),
+                #[cfg(target_has_atomic = "ptr")]
+                string_hashes(&state::<Arc<str>>(), s),
+            ];
+            for hashes in states {
+                assert_eq!(hashes, [expected; 9], "{:?}", s);
+            }
+            let b = s.as_bytes();
+            let expected = state::<Vec<u8>>().hash_one(b);
+            let states = [
+                bytes_hashes(&state::<[u8]>(), b),
+                bytes_hashes(&state::<Vec<u8>>(), b),
+                bytes_hashes(&state::<&[u8]>(), b),
+                bytes_hashes(&state::<&Vec<u8>>(), b),
+                bytes_hashes(&state::<Box<[u8]>>(), b),
+                bytes_hashes(&state::<Rc<[u8]>>(), b),
+                #[cfg(target_has_atomic = "ptr")]
+                bytes_hashes(&state::<Arc<[u8]>>(), b),
+            ];
+            for hashes in states {
+                assert_eq!(hashes, [expected; 9], "{:?}", s);
+            }
+        }
     }
 
     #[test]
-    pub fn test_ref_independent() {
-        let build_hasher = RandomState::with_seeds(1, 2, 3, 4);
-        assert_eq!(u8::get_hash(&&1, &build_hasher), u8::get_hash(&1, &build_hasher));
-        assert_eq!(u16::get_hash(&&2, &build_hasher), u16::get_hash(&2, &build_hasher));
-        assert_eq!(u32::get_hash(&&3, &build_hasher), u32::get_hash(&3, &build_hasher));
-        assert_eq!(u64::get_hash(&&4, &build_hasher), u64::get_hash(&4, &build_hasher));
-        assert_eq!(u128::get_hash(&&5, &build_hasher), u128::get_hash(&5, &build_hasher));
-        assert_eq!(
-            str::get_hash(&"test", &build_hasher),
-            str::get_hash("test", &build_hasher)
-        );
-        assert_eq!(
-            str::get_hash(&"test", &build_hasher),
-            String::get_hash(&"test".to_string(), &build_hasher)
-        );
-        #[cfg(specialize)]
-        assert_eq!(
-            str::get_hash(&"test", &build_hasher),
-            <[u8]>::get_hash("test".as_bytes(), &build_hasher)
-        );
+    fn test_non_static_type_param() {
+        fn check<'a>(s: &'a str, b: &'a [u8]) -> (RandomState<&'a str>, RandomState<&'a [u8]>) {
+            let str_state = RandomState::<&'a str>::with_seeds(1, 2, 3, 4);
+            let bytes_state = RandomState::<&'a [u8]>::with_seeds(1, 2, 3, 4);
+            assert_eq!(str_state.hash_one(s), state::<str>().hash_one(s));
+            assert_eq!(bytes_state.hash_one(b), state::<[u8]>().hash_one(b));
+            (str_state, bytes_state)
+        }
 
-        let build_hasher = RandomState::with_seeds(10, 20, 30, 40);
-        assert_eq!(u8::get_hash(&&&1, &build_hasher), u8::get_hash(&1, &build_hasher));
-        assert_eq!(u16::get_hash(&&&2, &build_hasher), u16::get_hash(&2, &build_hasher));
-        assert_eq!(u32::get_hash(&&&3, &build_hasher), u32::get_hash(&3, &build_hasher));
-        assert_eq!(u64::get_hash(&&&4, &build_hasher), u64::get_hash(&4, &build_hasher));
-        assert_eq!(u128::get_hash(&&&5, &build_hasher), u128::get_hash(&5, &build_hasher));
-        assert_eq!(
-            str::get_hash(&&"test", &build_hasher),
-            str::get_hash("test", &build_hasher)
+        let owned = "hello world".to_string();
+        let bytes = owned.as_bytes().to_vec();
+        let (_str_state, _bytes_state) = check(&owned, &bytes);
+        drop(owned);
+        drop(bytes);
+    }
+
+    /// Asserts that the values all hash differently.
+    fn assert_distinct<V: Hash, T: ?Sized>(state: &RandomState<T>, values: impl IntoIterator<Item = V>, what: &str) {
+        let mut seen = std::collections::HashMap::new();
+        for (i, value) in values.into_iter().enumerate() {
+            if let Some(j) = seen.insert(state.hash_one(&value), i) {
+                panic!("{}: values {} and {} collide", what, j, i);
+            }
+        }
+    }
+
+    /// Strings of up to 8 bytes that differ little: Every string of up to 5 bytes of `a` and `` ` `` (`a` with its low
+    /// bit flipped), and `a` repeated up to 8 times.
+    fn short_strings() -> Vec<String> {
+        let mut strings: Vec<String> = (6..=8).map(|n| "a".repeat(n)).collect();
+        for len in 0..=5 {
+            for bits in 0..1_u32 << len {
+                strings.push((0..len).map(|i| if bits >> i & 1 == 1 { '`' } else { 'a' }).collect());
+            }
+        }
+        strings
+    }
+
+    /// The hashers for strings and byte slices take in every part of a value that is not like their type, apart
+    /// from the calls they drop.
+    #[test]
+    fn test_other_values_are_separated() {
+        let strings = state::<String>();
+        let text = "a string of some length, to be split";
+        assert_distinct(&strings, (0..1000_u64).map(|n| ("a", n)), "(str, u64)");
+        assert_distinct(&strings, (0..1000_usize).map(|n| (n, "a")), "(usize, str)");
+        // (All but 0xff, which ends a `str`.)
+        assert_distinct(&strings, (0..0xff_u8).map(|n| ("a", n)), "(str, u8)");
+        assert_distinct(
+            &strings,
+            (0..=text.len()).map(|i| [text[..i].to_string(), text[i..].to_string()]),
+            "splits of a string",
         );
-        assert_eq!(
-            str::get_hash(&&"test", &build_hasher),
-            String::get_hash(&"test".to_string(), &build_hasher)
+        // Values of several short strings: Their order and their lengths count, not only the total length.
+        let short = short_strings();
+        let pairs = || short.iter().flat_map(|a| short.iter().map(move |b| (a, b)));
+        assert_distinct(&strings, pairs(), "pairs of short strings");
+        let bytes = state::<Vec<u8>>();
+        assert_distinct(
+            &bytes,
+            pairs().map(|(a, b)| (a.as_bytes(), b.as_bytes())),
+            "pairs of short byte slices",
         );
-        #[cfg(specialize)]
-        assert_eq!(
-            str::get_hash(&&"test", &build_hasher),
-            <[u8]>::get_hash(&"test".to_string().into_bytes(), &build_hasher)
+        assert_distinct(&bytes, (0..200_u32).map(|n| (0..n).collect::<Vec<u32>>()), "[u32]");
+        assert_distinct(&bytes, (0..=255_u8).map(|n| (b"some bytes", n)), "(bytes, u8)");
+        assert_distinct(&bytes, (0..1000_u64).map(|n| (n, b"a")), "(u64, bytes)");
+        assert_distinct(
+            &bytes,
+            (0..=text.len()).map(|i| [text.as_bytes()[..i].to_vec(), text.as_bytes()[i..].to_vec()]),
+            "splits of bytes",
         );
     }
 }

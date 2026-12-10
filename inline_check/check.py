@@ -64,9 +64,10 @@ REMARK = re.compile(
 # LLVM subtracts this from the cost of a callee with a single call site, which LLVM then inlines whatever the cost.
 # The scores add it back.
 LAST_CALL_BONUS = 15000
-# `hash_one` on a `RandomState`: the inherent method, which application code calls, or the `BuildHasher` method, which
-# maps call and which forwards to the inherent one. The group is the key type.
-HASH_ONE = re.compile(r"^<ahash::random_state::RandomState(?: as core::hash::BuildHasher)?>::hash_one::<(.*)>$")
+# `hash_one` on a `RandomState<T>`, through the `BuildHasher` impl. The group is the type of the value hashed, the key.
+# (The `T` of the state is not part of the key. Its `<...>` is skipped, so `Vec<u8>` in it does not stop the match.)
+HASH_ONE = re.compile(
+    r"^<ahash::random_state::RandomState(?:<.+?>)?(?: as core::hash::BuildHasher)?>::hash_one::<(.*)>$")
 # The callers that give the two roles of `hash_one`: a direct call from src/main.rs, and hashbrown's `HashMap::get`.
 ROLES = {
     "direct": re.compile(r"^inline_check::direct::hash_\w+$"),

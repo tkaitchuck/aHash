@@ -1,6 +1,6 @@
 use std::borrow::Borrow;
 use std::collections::hash_map::{IntoKeys, IntoValues};
-use std::collections::{hash_map, HashMap};
+use std::collections::{HashMap, hash_map};
 use std::fmt::{self, Debug};
 use std::hash::{BuildHasher, Hash};
 use std::iter::FromIterator;
@@ -18,10 +18,10 @@ use crate::RandomState;
 /// A [`HashMap`](std::collections::HashMap) using [`RandomState`](crate::RandomState) to hash the items.
 /// (Requires the `std` feature to be enabled.)
 #[derive(Clone)]
-pub struct AHashMap<K, V, S = crate::RandomState>(HashMap<K, V, S>);
+pub struct AHashMap<K, V, S = crate::RandomState<K>>(HashMap<K, V, S>);
 
-impl<K, V> From<HashMap<K, V, crate::RandomState>> for AHashMap<K, V> {
-    fn from(item: HashMap<K, V, crate::RandomState>) -> Self {
+impl<K, V> From<HashMap<K, V, crate::RandomState<K>>> for AHashMap<K, V> {
+    fn from(item: HashMap<K, V, crate::RandomState<K>>) -> Self {
         AHashMap(item)
     }
 }
@@ -44,21 +44,25 @@ where
     }
 }
 
-impl<K, V> Into<HashMap<K, V, crate::RandomState>> for AHashMap<K, V> {
-    fn into(self) -> HashMap<K, V, crate::RandomState> {
-        self.0
+impl<K, V> From<AHashMap<K, V>> for HashMap<K, V, crate::RandomState<K>> {
+    fn from(map: AHashMap<K, V>) -> Self {
+        map.0
     }
 }
 
-impl<K, V> AHashMap<K, V, RandomState> {
+impl<K, V> AHashMap<K, V, RandomState<K>> {
     /// This creates a hashmap using [RandomState::new] which obtains its keys from [RandomSource].
     /// See the documentation in [RandomSource] for notes about key strength.
+    ///
+    /// [RandomSource]: crate::random_state::RandomSource
     pub fn new() -> Self {
         AHashMap(HashMap::with_hasher(RandomState::new()))
     }
 
     /// This creates a hashmap with the specified capacity using [RandomState::new].
     /// See the documentation in [RandomSource] for notes about key strength.
+    ///
+    /// [RandomSource]: crate::random_state::RandomSource
     pub fn with_capacity(capacity: usize) -> Self {
         AHashMap(HashMap::with_capacity_and_hasher(capacity, RandomState::new()))
     }
@@ -91,18 +95,18 @@ where
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use ahash::AHashMap;
     ///
-    /// let mut map = HashMap::new();
+    /// let mut map = AHashMap::new();
     /// map.insert(1, "a");
     /// assert_eq!(map.get(&1), Some(&"a"));
     /// assert_eq!(map.get(&2), None);
     /// ```
     #[inline]
-    pub fn get<Q: ?Sized>(&self, k: &Q) -> Option<&V>
+    pub fn get<Q>(&self, k: &Q) -> Option<&V>
     where
         K: Borrow<Q>,
-        Q: Hash + Eq,
+        Q: Hash + Eq + ?Sized,
     {
         self.0.get(k)
     }
@@ -116,18 +120,18 @@ where
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use ahash::AHashMap;
     ///
-    /// let mut map = HashMap::new();
+    /// let mut map = AHashMap::new();
     /// map.insert(1, "a");
     /// assert_eq!(map.get_key_value(&1), Some((&1, &"a")));
     /// assert_eq!(map.get_key_value(&2), None);
     /// ```
     #[inline]
-    pub fn get_key_value<Q: ?Sized>(&self, k: &Q) -> Option<(&K, &V)>
+    pub fn get_key_value<Q>(&self, k: &Q) -> Option<(&K, &V)>
     where
         K: Borrow<Q>,
-        Q: Hash + Eq,
+        Q: Hash + Eq + ?Sized,
     {
         self.0.get_key_value(k)
     }
@@ -141,9 +145,9 @@ where
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use ahash::AHashMap;
     ///
-    /// let mut map = HashMap::new();
+    /// let mut map = AHashMap::new();
     /// map.insert(1, "a");
     /// if let Some(x) = map.get_mut(&1) {
     ///     *x = "b";
@@ -151,10 +155,10 @@ where
     /// assert_eq!(map[&1], "b");
     /// ```
     #[inline]
-    pub fn get_mut<Q: ?Sized>(&mut self, k: &Q) -> Option<&mut V>
+    pub fn get_mut<Q>(&mut self, k: &Q) -> Option<&mut V>
     where
         K: Borrow<Q>,
-        Q: Hash + Eq,
+        Q: Hash + Eq + ?Sized,
     {
         self.0.get_mut(k)
     }
@@ -171,9 +175,9 @@ where
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use ahash::AHashMap;
     ///
-    /// let mut map = HashMap::new();
+    /// let mut map = AHashMap::new();
     /// assert_eq!(map.insert(37, "a"), None);
     /// assert_eq!(map.is_empty(), false);
     ///
@@ -193,9 +197,9 @@ where
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use ahash::AHashMap;
     ///
-    /// let map = HashMap::from([
+    /// let map = AHashMap::from([
     ///     ("a", 1),
     ///     ("b", 2),
     ///     ("c", 3),
@@ -224,9 +228,9 @@ where
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use ahash::AHashMap;
     ///
-    /// let map = HashMap::from([
+    /// let map = AHashMap::from([
     ///     ("a", 1),
     ///     ("b", 2),
     ///     ("c", 3),
@@ -258,18 +262,18 @@ where
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use ahash::AHashMap;
     ///
-    /// let mut map = HashMap::new();
+    /// let mut map = AHashMap::new();
     /// map.insert(1, "a");
     /// assert_eq!(map.remove(&1), Some("a"));
     /// assert_eq!(map.remove(&1), None);
     /// ```
     #[inline]
-    pub fn remove<Q: ?Sized>(&mut self, k: &Q) -> Option<V>
+    pub fn remove<Q>(&mut self, k: &Q) -> Option<V>
     where
         K: Borrow<Q>,
-        Q: Hash + Eq,
+        Q: Hash + Eq + ?Sized,
     {
         self.0.remove(k)
     }
@@ -344,12 +348,14 @@ where
     }
 }
 
-impl<K, V> FromIterator<(K, V)> for AHashMap<K, V, RandomState>
+impl<K, V> FromIterator<(K, V)> for AHashMap<K, V, RandomState<K>>
 where
     K: Eq + Hash,
 {
     /// This creates a hashmap from the provided iterator using [RandomState::new].
     /// See the documentation in [RandomSource] for notes about key strength.
+    ///
+    /// [RandomSource]: crate::random_state::RandomSource
     fn from_iter<T: IntoIterator<Item = (K, V)>>(iter: T) -> Self {
         let mut inner = HashMap::with_hasher(RandomState::new());
         inner.extend(iter);
@@ -361,7 +367,7 @@ impl<'a, K, V, S> IntoIterator for &'a AHashMap<K, V, S> {
     type Item = (&'a K, &'a V);
     type IntoIter = hash_map::Iter<'a, K, V>;
     fn into_iter(self) -> Self::IntoIter {
-        (&self.0).iter()
+        self.0.iter()
     }
 }
 
@@ -369,7 +375,7 @@ impl<'a, K, V, S> IntoIterator for &'a mut AHashMap<K, V, S> {
     type Item = (&'a K, &'a mut V);
     type IntoIter = hash_map::IterMut<'a, K, V>;
     fn into_iter(self) -> Self::IntoIter {
-        (&mut self.0).iter_mut()
+        self.0.iter_mut()
     }
 }
 
@@ -408,9 +414,9 @@ where
 /// `compile-time-rng` are enabled. This is to prevent weakly keyed maps from being accidentally created. Instead one of
 /// constructors for [RandomState] must be used.
 #[cfg(any(feature = "compile-time-rng", feature = "runtime-rng", feature = "no-rng"))]
-impl<K, V> Default for AHashMap<K, V, RandomState> {
+impl<K, V> Default for AHashMap<K, V, RandomState<K>> {
     #[inline]
-    fn default() -> AHashMap<K, V, RandomState> {
+    fn default() -> AHashMap<K, V, RandomState<K>> {
         AHashMap(HashMap::default())
     }
 }
