@@ -27,7 +27,6 @@ use crate::operations::folded_multiply;
 #[cfg(atomic_cas)]
 use alloc::boxed::Box;
 use atomic::{AtomicUsize, Ordering};
-use core::any::TypeId;
 use core::fmt;
 use core::hash::BuildHasher;
 use core::hash::Hasher;
@@ -684,7 +683,7 @@ mod test {
 
         // Creating a RandomState initializes the default source. A later
         // setter must report false, meaning the default is already in use.
-        RandomState::new();
+        RandomState::<()>::new();
         assert_eq!(set_random_source(TestSource), Err(false));
     }
 
