@@ -169,7 +169,11 @@ impl RandomSource for DefaultRandomSource {
     cfg_if::cfg_if! {
         if #[cfg(not(atomic_cas))] {
             fn gen_hasher_seed(&self) -> usize {
-                let stack = self as *const _ as usize;
+                // The load and store are not one operation, so a caller which preempts another can read the same
+                // count. They run at different stack addresses, which mostly keeps their seeds apart.
+                // (Not `black_box`, which needs a newer compiler than the minimum supported one.)
+                let local = 0_u8;
+                let stack = &local as *const u8 as usize;
                 let previous = self.counter.load(Ordering::Relaxed);
                 let new = previous.wrapping_add(stack | 1);
                 self.counter.store(new, Ordering::Relaxed);
@@ -283,11 +287,11 @@ pub struct RandomState<T: ?Sized> {
 /// Provides a Hasher factory similar to [RandomState] that uses less memory at the cost
 /// of a slower `build_hasher` function. (Which is generally called once per item hashed)
 /// In general [RandomState] should be preferred unless there is a need for reduced memory use.
-#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
-#[cfg_attr(feature = "serde", serde(bound = ""))]
+///
+/// Unlike [RandomState] it does not implement `Serialize` or `Deserialize`: its keys depend on per-process random
+/// seeds as well as on its stored key, so a copy in another process would hash differently.
 pub struct SmallState<T: ?Sized> {
     key: u64,
-    #[cfg_attr(feature = "serde", serde(skip))]
     _h: PhantomData<fn() -> T>,
 }
 
@@ -667,6 +671,23 @@ mod test {
         assert_ne!(a.build_hasher().finish(), b.build_hasher().finish());
     }
 
+    #[cfg(not(all(target_arch = "arm", target_os = "none")))]
+    #[test]
+    fn test_set_random_source_detects_default() {
+        struct TestSource;
+
+        impl RandomSource for TestSource {
+            fn gen_hasher_seed(&self) -> usize {
+                0
+            }
+        }
+
+        // Creating a RandomState initializes the default source. A later
+        // setter must report false, meaning the default is already in use.
+        RandomState::<()>::new();
+        assert_eq!(set_random_source(TestSource), Err(false));
+    }
+
     #[cfg(all(feature = "runtime-rng", not(all(feature = "compile-time-rng", test))))]
     #[test]
     fn test_not_pi() {
@@ -694,23 +715,6 @@ mod test {
         let deserialized: RandomState<NotSerializable> =
             serde_json::from_str(&serialized).expect("failed to deserialize");
         assert_eq!(rs.k0, deserialized.k0);
-
-        let ss = SmallState::<u64>::new();
-        let serialized = serde_json::to_string(&ss).expect("failed to serialize");
-        let deserialized: SmallState<u64> = serde_json::from_str(&serialized).expect("failed to deserialize");
-        assert_eq!(ss.key, deserialized.key);
-        assert_eq!(ss.hash_one(1234_u64), deserialized.hash_one(1234_u64));
-
-        let ss = SmallState::<NotSerializable>::with_seed(42);
-        let serialized = serde_json::to_string(&ss).expect("failed to serialize");
-        let deserialized: SmallState<NotSerializable> =
-            serde_json::from_str(&serialized).expect("failed to deserialize");
-        assert_eq!(ss.key, deserialized.key);
-
-        let ss = SmallState::<str>::with_seed(42);
-        let serialized = serde_json::to_string(&ss).expect("failed to serialize");
-        let deserialized: SmallState<str> = serde_json::from_str(&serialized).expect("failed to deserialize");
-        assert_eq!(ss.hash_one("hello"), deserialized.hash_one("hello"));
     }
 
     #[cfg(atomic_cas)]

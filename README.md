@@ -88,7 +88,8 @@ fixed constants combined with memory addresses, which is weak. This does nothing
 * `atomic-polyfill`: For targets without atomic compare-and-swap, such as `thumbv6m` and `riscv32imc`. aHash builds on them without
 this feature, but `set_random_source` and `runtime-rng` need compare-and-swap. This feature gets it from the `portable-atomic` crate,
 which on these targets also needs its `critical-section` feature or the `portable_atomic_unsafe_assume_single_core` cfg
-(see [its documentation](https://docs.rs/portable-atomic)).
+(see [its documentation](https://docs.rs/portable-atomic)). On these architectures without this feature it will use a counter which 
+races combined with the stack address.
 * `nightly-arm-aes`: To use AES instructions on 32-bit ARM, which requires nightly. This is not needed on AArch64.
 
 If both `runtime-rng` and `compile-time-rng` are enabled the `runtime-rng` will take precedence and `compile-time-rng` will do nothing.
