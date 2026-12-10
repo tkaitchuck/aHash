@@ -169,7 +169,11 @@ impl RandomSource for DefaultRandomSource {
     cfg_if::cfg_if! {
         if #[cfg(not(atomic_cas))] {
             fn gen_hasher_seed(&self) -> usize {
-                let stack = self as *const _ as usize;
+                // The load and store are not one operation, so a caller which preempts another can read the same
+                // count. They run at different stack addresses, which mostly keeps their seeds apart.
+                // (Not `black_box`, which needs a newer compiler than the minimum supported one.)
+                let local = 0_u8;
+                let stack = &local as *const u8 as usize;
                 let previous = self.counter.load(Ordering::Relaxed);
                 let new = previous.wrapping_add(stack | 1);
                 self.counter.store(new, Ordering::Relaxed);
@@ -664,6 +668,23 @@ mod test {
         let a = RandomState::<()>::generate_with(1, 2, 3, 4);
         let b = RandomState::<()>::generate_with(1, 2, 3, 4);
         assert_ne!(a.build_hasher().finish(), b.build_hasher().finish());
+    }
+
+    #[cfg(not(all(target_arch = "arm", target_os = "none")))]
+    #[test]
+    fn test_set_random_source_detects_default() {
+        struct TestSource;
+
+        impl RandomSource for TestSource {
+            fn gen_hasher_seed(&self) -> usize {
+                0
+            }
+        }
+
+        // Creating a RandomState initializes the default source. A later
+        // setter must report false, meaning the default is already in use.
+        RandomState::<()>::new();
+        assert_eq!(set_random_source(TestSource), Err(false));
     }
 
     #[cfg(all(feature = "runtime-rng", not(all(feature = "compile-time-rng", test))))]
