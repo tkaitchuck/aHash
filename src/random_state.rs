@@ -228,7 +228,7 @@ cfg_if::cfg_if! {
 /// # Type parameter
 /// `RandomState<T>` takes the type of the items to be hashed, `T`.
 /// This selects the algorithm that is used for hashing. The item passed to `hash_one` does
-/// not have to be this exact type, but must hash similarly. For example:
+/// not have to be this exact type, but must hash the same as one. For example:
 /// * `T` can be `String` and any of `&str`, `Box<str>`, `Rc<str>` and `Arc<str>` etc. could be hashed.
 /// * `T` could be `Vec<u8>` and any of  `&[u8]`, `Box<[u8]>`, `Rc<[u8]>` and `Arc<[u8]>` or their references could be passed.
 ///
@@ -244,8 +244,8 @@ cfg_if::cfg_if! {
 /// assert_eq!(v1, v2);
 /// ```
 ///
-/// If the value passed to the hasher does not hash similarly to `T`, the resulting hash may be
-/// computed slower than a matching type, or be of lower quality. But it will not panic.
+/// For a value that does not hash the same as a `T`, the only promise is that `hash_one` will not panic.
+/// It may produce hashes slowly or produce hashes which collide.
 ///
 /// If you wish to hash items of heterogeneous types use `RandomState<()>`. This will use a generic
 /// algorithm which will work well for any type.
@@ -282,11 +282,11 @@ pub struct RandomState<T: ?Sized> {
 /// Provides a Hasher factory similar to [RandomState] that uses less memory at the cost
 /// of a slower `build_hasher` function. (Which is generally called once per item hashed)
 /// In general [RandomState] should be preferred unless there is a need for reduced memory use.
-#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
-#[cfg_attr(feature = "serde", serde(bound = ""))]
+///
+/// Unlike [RandomState] it does not implement `Serialize` or `Deserialize`: its keys depend on per-process random
+/// seeds as well as on its stored key, so a copy in another process would hash differently.
 pub struct SmallState<T: ?Sized> {
     key: u64,
-    #[cfg_attr(feature = "serde", serde(skip))]
     _h: PhantomData<fn() -> T>,
 }
 
@@ -693,23 +693,6 @@ mod test {
         let deserialized: RandomState<NotSerializable> =
             serde_json::from_str(&serialized).expect("failed to deserialize");
         assert_eq!(rs.k0, deserialized.k0);
-
-        let ss = SmallState::<u64>::new();
-        let serialized = serde_json::to_string(&ss).expect("failed to serialize");
-        let deserialized: SmallState<u64> = serde_json::from_str(&serialized).expect("failed to deserialize");
-        assert_eq!(ss.key, deserialized.key);
-        assert_eq!(ss.hash_one(1234_u64), deserialized.hash_one(1234_u64));
-
-        let ss = SmallState::<NotSerializable>::with_seed(42);
-        let serialized = serde_json::to_string(&ss).expect("failed to serialize");
-        let deserialized: SmallState<NotSerializable> =
-            serde_json::from_str(&serialized).expect("failed to deserialize");
-        assert_eq!(ss.key, deserialized.key);
-
-        let ss = SmallState::<str>::with_seed(42);
-        let serialized = serde_json::to_string(&ss).expect("failed to serialize");
-        let deserialized: SmallState<str> = serde_json::from_str(&serialized).expect("failed to deserialize");
-        assert_eq!(ss.hash_one("hello"), deserialized.hash_one("hello"));
     }
 
     #[cfg(atomic_cas)]

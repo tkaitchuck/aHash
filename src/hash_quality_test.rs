@@ -451,7 +451,7 @@ mod fallback_tests {
     #[test]
     fn fallback_all_bytes_matter() {
         test_all_bytes_matter(|| AHasherStr(AHasher::new_with_keys(0, 0)));
-        test_all_bytes_matter(|| AHasherBytes(AHasher::new_with_keys(0, 0)));
+        test_all_bytes_matter(|| AHasherBytes::new(AHasher::new_with_keys(0, 0)));
         test_all_bytes_matter(|| AHasher::new_with_keys(0, 0));
     }
 
@@ -507,7 +507,7 @@ mod fallback_tests {
     #[test]
     fn fallback_length_extension() {
         test_length_extension(|a, b| AHasherStr(AHasher::new_with_keys(a, b)));
-        test_length_extension(|a, b| AHasherBytes(AHasher::new_with_keys(a, b)));
+        test_length_extension(|a, b| AHasherBytes::new(AHasher::new_with_keys(a, b)));
         test_length_extension(AHasher::new_with_keys);
     }
 
@@ -517,9 +517,9 @@ mod fallback_tests {
         test_sparse(|| AHasher::new_with_keys(1, 2));
         {
             test_sparse(|| AHasherStr(AHasher::new_with_keys(0, 0)));
-            test_sparse(|| AHasherBytes(AHasher::new_with_keys(0, 0)));
+            test_sparse(|| AHasherBytes::new(AHasher::new_with_keys(0, 0)));
             test_sparse(|| AHasherStr(AHasher::new_with_keys(1, 2)));
-            test_sparse(|| AHasherBytes(AHasher::new_with_keys(1, 2)));
+            test_sparse(|| AHasherBytes::new(AHasher::new_with_keys(1, 2)));
         }
     }
 }
@@ -568,11 +568,11 @@ mod aes_tests {
         test_all_bytes_matter(|| AHasher::test_with_keys(BAD_KEY2, BAD_KEY2));
         {
             test_all_bytes_matter(|| AHasherStr(AHasher::test_with_keys(0, 0)));
-            test_all_bytes_matter(|| AHasherBytes(AHasher::test_with_keys(0, 0)));
+            test_all_bytes_matter(|| AHasherBytes::new(AHasher::test_with_keys(0, 0)));
             test_all_bytes_matter(|| AHasherStr(AHasher::test_with_keys(BAD_KEY, BAD_KEY)));
-            test_all_bytes_matter(|| AHasherBytes(AHasher::test_with_keys(BAD_KEY, BAD_KEY)));
+            test_all_bytes_matter(|| AHasherBytes::new(AHasher::test_with_keys(BAD_KEY, BAD_KEY)));
             test_all_bytes_matter(|| AHasherStr(AHasher::test_with_keys(BAD_KEY2, BAD_KEY2)));
-            test_all_bytes_matter(|| AHasherBytes(AHasher::test_with_keys(BAD_KEY2, BAD_KEY2)));
+            test_all_bytes_matter(|| AHasherBytes::new(AHasher::test_with_keys(BAD_KEY2, BAD_KEY2)));
         }
     }
 
@@ -636,7 +636,7 @@ mod aes_tests {
         test_length_extension(AHasher::test_with_keys);
         {
             test_length_extension(|a, b| AHasherStr(AHasher::test_with_keys(a, b)));
-            test_length_extension(|a, b| AHasherBytes(AHasher::test_with_keys(a, b)));
+            test_length_extension(|a, b| AHasherBytes::new(AHasher::test_with_keys(a, b)));
         }
     }
 
@@ -646,9 +646,9 @@ mod aes_tests {
         test_sparse(|| AHasher::test_with_keys(1, 2));
         {
             test_sparse(|| AHasherStr(AHasher::test_with_keys(0, 0)));
-            test_sparse(|| AHasherBytes(AHasher::test_with_keys(0, 0)));
+            test_sparse(|| AHasherBytes::new(AHasher::test_with_keys(0, 0)));
             test_sparse(|| AHasherStr(AHasher::test_with_keys(1, 2)));
-            test_sparse(|| AHasherBytes(AHasher::test_with_keys(1, 2)));
+            test_sparse(|| AHasherBytes::new(AHasher::test_with_keys(1, 2)));
         }
     }
 }
