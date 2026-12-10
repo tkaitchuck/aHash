@@ -282,11 +282,11 @@ pub struct RandomState<T: ?Sized> {
 /// Provides a Hasher factory similar to [RandomState] that uses less memory at the cost
 /// of a slower `build_hasher` function. (Which is generally called once per item hashed)
 /// In general [RandomState] should be preferred unless there is a need for reduced memory use.
-#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
-#[cfg_attr(feature = "serde", serde(bound = ""))]
+///
+/// Unlike [RandomState] it does not implement `Serialize` or `Deserialize`: its keys depend on per-process random
+/// seeds as well as on its stored key, so a copy in another process would hash differently.
 pub struct SmallState<T: ?Sized> {
     key: u64,
-    #[cfg_attr(feature = "serde", serde(skip))]
     _h: PhantomData<fn() -> T>,
 }
 
@@ -693,23 +693,6 @@ mod test {
         let deserialized: RandomState<NotSerializable> =
             serde_json::from_str(&serialized).expect("failed to deserialize");
         assert_eq!(rs.k0, deserialized.k0);
-
-        let ss = SmallState::<u64>::new();
-        let serialized = serde_json::to_string(&ss).expect("failed to serialize");
-        let deserialized: SmallState<u64> = serde_json::from_str(&serialized).expect("failed to deserialize");
-        assert_eq!(ss.key, deserialized.key);
-        assert_eq!(ss.hash_one(1234_u64), deserialized.hash_one(1234_u64));
-
-        let ss = SmallState::<NotSerializable>::with_seed(42);
-        let serialized = serde_json::to_string(&ss).expect("failed to serialize");
-        let deserialized: SmallState<NotSerializable> =
-            serde_json::from_str(&serialized).expect("failed to deserialize");
-        assert_eq!(ss.key, deserialized.key);
-
-        let ss = SmallState::<str>::with_seed(42);
-        let serialized = serde_json::to_string(&ss).expect("failed to serialize");
-        let deserialized: SmallState<str> = serde_json::from_str(&serialized).expect("failed to deserialize");
-        assert_eq!(ss.hash_one("hello"), deserialized.hash_one("hello"));
     }
 
     #[cfg(atomic_cas)]
