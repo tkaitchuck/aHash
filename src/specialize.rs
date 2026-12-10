@@ -130,7 +130,7 @@ impl<T: ?Sized> RandomState<T> {
 
     #[inline]
     fn hash_as_integer<V: Hash + ?Sized>(&self, value: &V) -> u64 {
-        let mut hasher = AHasherInt::new(self);
+        let mut hasher = AHasherInt::new(self.build_hasher());
         value.hash(&mut hasher);
         hasher.finish()
     }
