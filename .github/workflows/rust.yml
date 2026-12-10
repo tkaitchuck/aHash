@@ -66,18 +66,18 @@ jobs:
         run: cargo generate-lockfile
         env:
           CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
-      - name: Install 1.63.0
+      - name: Install 1.65.0
         uses: dtolnay/rust-toolchain@master
         with:
-            toolchain: 1.63.0
+            toolchain: 1.65.0
       - name: build
-        run: cargo +1.63.0 build --lib
+        run: cargo +1.65.0 build --lib
       - name: build nostd
-        run: cargo +1.63.0 build --lib --no-default-features
+        run: cargo +1.65.0 build --lib --no-default-features
       - name: build fixed-seed
-        run: cargo +1.63.0 build --lib --no-default-features --features std
+        run: cargo +1.65.0 build --lib --no-default-features --features std
       - name: build atomic-polyfill
-        run: cargo +1.63.0 build --lib --no-default-features --features atomic-polyfill
+        run: cargo +1.65.0 build --lib --no-default-features --features atomic-polyfill
   linux_arm7:
     name: Linux ARMv7
     runs-on: ubuntu-latest
