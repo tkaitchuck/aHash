@@ -202,7 +202,9 @@ cfg_if::cfg_if! {
                     source: Box::new(source),
                     type_id: TypeId::of::<T>(),
                 };
-                RAND_SOURCE.set(Box::new(entry)).map_err(|s| s.type_id != TypeId::of::<DefaultRandomSource>())
+                RAND_SOURCE.set(Box::new(entry)).map_err(|_| {
+                    RAND_SOURCE.get().unwrap().type_id != TypeId::of::<DefaultRandomSource>()
+                })
             }
 
             #[inline]
