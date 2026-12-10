@@ -89,6 +89,12 @@ impl AHasher {
         }
     }
 
+    /// `k0` and `k1` of the state this was built from. (Only until the first write.)
+    #[inline(always)]
+    pub(crate) fn first_keys(&self) -> [u64; 2] {
+        self.echo.convert()
+    }
+
     /// The length step of `write`. A slice hashes as its length and then its contents, so the length is kept apart
     /// from the values, where it could cancel a copy of itself. The update must be keyed and nonlinear: With a linear
     /// one, such as `(lengths + length) * MULTIPLE`, small length differences can cancel for every key, and strings

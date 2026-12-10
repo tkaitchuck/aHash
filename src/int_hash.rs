@@ -1,6 +1,6 @@
-use crate::RandomState;
+use crate::AHasher;
 use crate::operations::multiply_halves;
-use core::hash::{BuildHasher, Hasher};
+use core::hash::Hasher;
 
 /// Do you need multipliers? Why yes, we have bespoke artisanal multipliers hewn for this very niche:
 ///
@@ -32,27 +32,25 @@ const MULTIPLES: [u64; 2] = [0x96B4_8C55_269C_A6B3, 0xD6A9_4B2C_CD55_6BA5];
 ///
 /// The value is multiplied twice, with different keys and multipliers,
 /// without data dependency so the latency is that of a single multiply plus ancillary operations.
-pub(crate) struct AHasherInt<'a, T: ?Sized> {
+pub(crate) struct AHasherInt {
     /// The first key, and then the hash so far.
     buffer: u64,
     /// The second key, and then the product it keyed.
     pad: u64,
-    /// For the values which are not integers.
-    state: &'a RandomState<T>,
+    /// As built, for the values which are not integers.
+    hasher: AHasher,
 }
 
-impl<'a, T: ?Sized> AHasherInt<'a, T> {
+impl AHasherInt {
+    /// Takes its keys from `hasher`, the generic hasher of the state.
     #[inline(always)]
-    pub(crate) fn new(state: &'a RandomState<T>) -> Self {
-        AHasherInt {
-            buffer: state.k0,
-            pad: state.k1,
-            state,
-        }
+    pub(crate) fn new(hasher: AHasher) -> Self {
+        let [buffer, pad] = hasher.first_keys();
+        AHasherInt { buffer, pad, hasher }
     }
 }
 
-impl<T: ?Sized> Hasher for AHasherInt<'_, T> {
+impl Hasher for AHasherInt {
     #[inline]
     fn finish(&self) -> u64 {
         self.buffer
@@ -60,7 +58,7 @@ impl<T: ?Sized> Hasher for AHasherInt<'_, T> {
 
     #[inline]
     fn write(&mut self, bytes: &[u8]) {
-        let mut hasher = self.state.build_hasher();
+        let mut hasher = self.hasher.clone();
         hasher.write(bytes);
         self.write_u64(hasher.finish())
     }
@@ -123,8 +121,8 @@ mod test {
     }
 
     fn hash(keys: [u64; 2], value: u64) -> u64 {
-        let state = RandomState::<u64>::from_raw_keys(keys[0], keys[1], 0, 0);
-        let mut hasher = AHasherInt::new(&state);
+        let state = crate::RandomState::<u64>::from_raw_keys(keys[0], keys[1], 0, 0);
+        let mut hasher = AHasherInt::new(AHasher::from_random_state(&state));
         hasher.write_u64(value);
         hasher.finish()
     }

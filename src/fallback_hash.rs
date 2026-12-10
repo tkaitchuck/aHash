@@ -90,6 +90,13 @@ impl AHasher {
         }
     }
 
+    /// `k0` and `k1` of the state this was built from. (Only until the first write.)
+    #[inline(always)]
+    #[cfg_attr(aes_hash, allow(dead_code))] // Not used with AES.
+    pub(crate) fn first_keys(&self) -> [u64; 2] {
+        self.buffer
+    }
+
     /// This update function has the goal of updating the buffer with a single multiply
     /// FxHash does this but is vulnerable to attack. To avoid this input needs to be masked to with an
     /// unpredictable value. Other hashes such as murmurhash have taken this approach but were found vulnerable

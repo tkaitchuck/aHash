@@ -114,21 +114,21 @@ pub(crate) fn hash_one<T: ?Sized, V: Hash + ?Sized>(state: &RandomState<T>, valu
 }
 
 impl<T: ?Sized> RandomState<T> {
-    #[inline]
+    #[inline(always)]
     fn hash_as_str<V: Hash + ?Sized>(&self, value: &V) -> u64 {
         let mut hasher = AHasherStr(self.build_hasher());
         value.hash(&mut hasher);
         hasher.finish()
     }
 
-    #[inline]
+    #[inline(always)]
     fn hash_as_bytes<V: Hash + ?Sized>(&self, value: &V) -> u64 {
         let mut hasher = AHasherBytes::new(self.build_hasher());
         value.hash(&mut hasher);
         hasher.finish()
     }
 
-    #[inline]
+    #[inline(always)]
     fn hash_as_integer<V: Hash + ?Sized>(&self, value: &V) -> u64 {
         let mut hasher = AHasherInt::new(self.build_hasher());
         value.hash(&mut hasher);
