@@ -14,73 +14,73 @@ Running thread-safety test 2 .......... PASS
 [[[ Speed Tests ]]]
 
 Small key speed test - [1, 31]-byte keys
-   1-byte keys -    11.07 cycles/hash
-   2-byte keys -    11.60 cycles/hash
-   3-byte keys -    11.58 cycles/hash
-   4-byte keys -     8.83 cycles/hash
-   5-byte keys -    13.44 cycles/hash
-   6-byte keys -    13.44 cycles/hash
-   7-byte keys -    13.50 cycles/hash
-   8-byte keys -     8.29 cycles/hash
-   9-byte keys -    13.01 cycles/hash
-  10-byte keys -    13.01 cycles/hash
-  11-byte keys -    13.01 cycles/hash
-  12-byte keys -    13.00 cycles/hash
-  13-byte keys -    13.00 cycles/hash
-  14-byte keys -    13.00 cycles/hash
-  15-byte keys -    13.00 cycles/hash
-  16-byte keys -    13.00 cycles/hash
-  17-byte keys -    14.50 cycles/hash
-  18-byte keys -    14.50 cycles/hash
-  19-byte keys -    14.52 cycles/hash
-  20-byte keys -    14.55 cycles/hash
-  21-byte keys -    14.52 cycles/hash
-  22-byte keys -    14.50 cycles/hash
-  23-byte keys -    14.50 cycles/hash
-  24-byte keys -    14.50 cycles/hash
-  25-byte keys -    14.50 cycles/hash
-  26-byte keys -    14.55 cycles/hash
-  27-byte keys -    14.50 cycles/hash
-  28-byte keys -    14.50 cycles/hash
-  29-byte keys -    14.55 cycles/hash
-  30-byte keys -    14.53 cycles/hash
-  31-byte keys -    14.50 cycles/hash
-Average        -    13.34 cycles/hash
- rnd-byte keys -    13.41 cycles/hash
+   1-byte keys -    11.55 cycles/hash
+   2-byte keys -    11.61 cycles/hash
+   3-byte keys -    11.56 cycles/hash
+   4-byte keys -     8.60 cycles/hash
+   5-byte keys -    13.79 cycles/hash
+   6-byte keys -    13.58 cycles/hash
+   7-byte keys -    13.82 cycles/hash
+   8-byte keys -     8.68 cycles/hash
+   9-byte keys -    12.80 cycles/hash
+  10-byte keys -    12.78 cycles/hash
+  11-byte keys -    12.79 cycles/hash
+  12-byte keys -    12.78 cycles/hash
+  13-byte keys -    12.78 cycles/hash
+  14-byte keys -    12.78 cycles/hash
+  15-byte keys -    12.75 cycles/hash
+  16-byte keys -    12.81 cycles/hash
+  17-byte keys -    14.41 cycles/hash
+  18-byte keys -    14.41 cycles/hash
+  19-byte keys -    14.39 cycles/hash
+  20-byte keys -    14.38 cycles/hash
+  21-byte keys -    14.39 cycles/hash
+  22-byte keys -    14.41 cycles/hash
+  23-byte keys -    14.41 cycles/hash
+  24-byte keys -    14.39 cycles/hash
+  25-byte keys -    14.41 cycles/hash
+  26-byte keys -    14.35 cycles/hash
+  27-byte keys -    14.34 cycles/hash
+  28-byte keys -    14.35 cycles/hash
+  29-byte keys -    14.31 cycles/hash
+  30-byte keys -    14.25 cycles/hash
+  31-byte keys -    14.39 cycles/hash
+Average        -    13.26 cycles/hash
+ rnd-byte keys -    13.34 cycles/hash
 
 Bulk speed test - 262144-byte keys
-Alignment   7 - 40.45 bytes/cycle - 131.87 GiB/sec @ 3.5 ghz
-Alignment   6 - 40.52 bytes/cycle - 132.07 GiB/sec @ 3.5 ghz
-Alignment   5 - 40.27 bytes/cycle - 131.26 GiB/sec @ 3.5 ghz
-Alignment   4 - 40.52 bytes/cycle - 132.07 GiB/sec @ 3.5 ghz
-Alignment   3 - 40.45 bytes/cycle - 131.87 GiB/sec @ 3.5 ghz
-Alignment   2 - 40.45 bytes/cycle - 131.87 GiB/sec @ 3.5 ghz
-Alignment   1 - 40.45 bytes/cycle - 131.87 GiB/sec @ 3.5 ghz
+Alignment   7 - 39.60 bytes/cycle - 129.08 GiB/sec @ 3.5 ghz
+Alignment   6 - 40.02 bytes/cycle - 130.46 GiB/sec @ 3.5 ghz
+Alignment   5 - 39.84 bytes/cycle - 129.86 GiB/sec @ 3.5 ghz
+Alignment   4 - 39.84 bytes/cycle - 129.86 GiB/sec @ 3.5 ghz
+Alignment   3 - 40.39 bytes/cycle - 131.66 GiB/sec @ 3.5 ghz
+Alignment   2 - 40.14 bytes/cycle - 130.86 GiB/sec @ 3.5 ghz
+Alignment   1 - 39.90 bytes/cycle - 130.06 GiB/sec @ 3.5 ghz
 Alignment   0 - 40.45 bytes/cycle - 131.87 GiB/sec @ 3.5 ghz
-Average       - 40.45 bytes/cycle - 131.84 GiB/sec @ 3.5 ghz
-Alignment rnd - 40.45 bytes/cycle - 131.87 GiB/sec @ 3.5 ghz
+Average       - 40.02 bytes/cycle - 130.46 GiB/sec @ 3.5 ghz
+Alignment rnd - 39.96 bytes/cycle - 130.26 GiB/sec @ 3.5 ghz
 
 Bulk speed test - [262017, 262144]-byte keys
-Alignment   7 - 40.39 bytes/cycle - 131.66 GiB/sec @ 3.5 ghz
-Alignment   6 - 40.40 bytes/cycle - 131.68 GiB/sec @ 3.5 ghz
-Alignment   5 - 40.41 bytes/cycle - 131.73 GiB/sec @ 3.5 ghz
-Alignment   4 - 40.36 bytes/cycle - 131.57 GiB/sec @ 3.5 ghz
-Alignment   3 - 40.41 bytes/cycle - 131.71 GiB/sec @ 3.5 ghz
-Alignment   2 - 40.42 bytes/cycle - 131.74 GiB/sec @ 3.5 ghz
-Alignment   1 - 40.43 bytes/cycle - 131.78 GiB/sec @ 3.5 ghz
-Alignment   0 - 40.41 bytes/cycle - 131.74 GiB/sec @ 3.5 ghz
-Average       - 40.40 bytes/cycle - 131.70 GiB/sec @ 3.5 ghz
-Alignment rnd - 40.37 bytes/cycle - 131.60 GiB/sec @ 3.5 ghz
+Alignment   7 - 39.85 bytes/cycle - 129.88 GiB/sec @ 3.5 ghz
+Alignment   6 - 39.87 bytes/cycle - 129.98 GiB/sec @ 3.5 ghz
+Alignment   5 - 39.91 bytes/cycle - 130.09 GiB/sec @ 3.5 ghz
+Alignment   4 - 40.34 bytes/cycle - 131.50 GiB/sec @ 3.5 ghz
+Alignment   3 - 39.80 bytes/cycle - 129.73 GiB/sec @ 3.5 ghz
+Alignment   2 - 39.75 bytes/cycle - 129.57 GiB/sec @ 3.5 ghz
+Alignment   1 - 40.12 bytes/cycle - 130.77 GiB/sec @ 3.5 ghz
+Alignment   0 - 39.95 bytes/cycle - 130.23 GiB/sec @ 3.5 ghz
+Average       - 39.95 bytes/cycle - 130.22 GiB/sec @ 3.5 ghz
+Alignment rnd - 39.98 bytes/cycle - 130.33 GiB/sec @ 3.5 ghz
 
 [[[ 'Hashmap' Speed Tests ]]]
 
 std::unordered_map
-Init std HashMapTest:     286.234 cycles/op (792291 inserts, 1% deletions)
-Running std HashMapTest:  241.335 cycles/op (8.5 stdv)
+Init std HashMapTest:     327.757 cycles/op (792291 inserts, 1% deletions)
+Running std HashMapTest:  267.839 cycles/op (6.3 stdv)
 
 greg7mdp/parallel-hashmap
-Init fast HashMapTest:    153.989 cycles/op (792291 inserts, 1% deletions)
-Running fast HashMapTest: 220.987 cycles/op (1.2 stdv)
+Init fast HashMapTest:    163.000 cycles/op (792291 inserts, 1% deletions)
+Running fast HashMapTest: 229.801 cycles/op (2.8 stdv)
 
 [[[ Avalanche Tests ]]]
 
@@ -3167,5 +3167,5 @@ Summary for: rust-ahash-crate
 Overall result: pass            ( 252 / 252 passed)
 
 ----------------------------------------------------------------------------------------------
-Verification value is 0x00000001 - Testing took 501.034947 seconds
+Verification value is 0x00000001 - Testing took 525.439074 seconds
 
