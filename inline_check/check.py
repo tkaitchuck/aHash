@@ -48,9 +48,9 @@ CONFIGS = {
 ALLOWED = {"ahash::fallback_hash::write_over_16"}
 
 # The key types of the sites in src/main.rs: each is a map kind, and a direct kind in `direct` named `hash_<kind>`.
-KINDS = ("u64", "pair", "str", "bytes", "str_u32")
+KINDS = ("u64", "u32", "pair", "str", "bytes", "str_u32")
 # The `hash_one` key type of each kind, in KINDS' order.
-KEYS = ["&u64", "&(u64, u32)", "&str", "&[u8]", "&(String, u32)"]
+KEYS = ["&u64", "&u32", "&(u64, u32)", "&str", "&[u8]", "&(String, u32)"]
 
 # A call, or a jump of any kind, to a fixed address.
 BRANCH = re.compile(r"(?:(?:bnd|notrack|data16|rex\S*|lock|addr32) )*(?:call|j[a-z]+)\s+([0-9a-f]+)\b")

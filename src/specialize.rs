@@ -8,9 +8,11 @@ use crate::RandomState;
 use crate::aes_hash::{AHasherBytes, AHasherStr};
 #[cfg(not(aes_hash))]
 use crate::fallback_hash::{AHasherBytes, AHasherStr};
+use crate::int_hash::AHasherInt;
 use core::any::TypeId;
 use core::hash::{BuildHasher, Hash, Hasher};
 use core::marker::PhantomData;
+use core::num::NonZero;
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -51,30 +53,39 @@ fn type_id_of<T: ?Sized>() -> TypeId {
     erased.get_type_id()
 }
 
-/// Whether `T` is `U` or `&U`, ignoring lifetimes.
+/// Whether `id` is that of `U` or `&U`.
 #[inline(always)]
-fn is<T: ?Sized, U: ?Sized + 'static>() -> bool {
-    type_id_of::<T>() == TypeId::of::<U>() || type_id_of::<T>() == TypeId::of::<&'static U>()
+fn is<U: ?Sized + 'static>(id: TypeId) -> bool {
+    id == TypeId::of::<U>() || id == TypeId::of::<&'static U>()
 }
 
 /// Types whose `Hash` is that of `str`.
 #[inline(always)]
-fn is_string_like<T: ?Sized>() -> bool {
+fn is_string_like(id: TypeId) -> bool {
     #[cfg(target_has_atomic = "ptr")]
-    if is::<T, Arc<str>>() {
+    if is::<Arc<str>>(id) {
         return true;
     }
-    is::<T, str>() || is::<T, String>() || is::<T, &'static str>() || is::<T, Box<str>>() || is::<T, Rc<str>>()
+    is::<str>(id) || is::<String>(id) || is::<&'static str>(id) || is::<Box<str>>(id) || is::<Rc<str>>(id)
 }
 
 /// Types whose `Hash` is that of `[u8]`.
 #[inline(always)]
-fn is_bytes_like<T: ?Sized>() -> bool {
+fn is_bytes_like(id: TypeId) -> bool {
     #[cfg(target_has_atomic = "ptr")]
-    if is::<T, Arc<[u8]>>() {
+    if is::<Arc<[u8]>>(id) {
         return true;
     }
-    is::<T, [u8]>() || is::<T, Vec<u8>>() || is::<T, &'static [u8]>() || is::<T, Box<[u8]>>() || is::<T, Rc<[u8]>>()
+    is::<[u8]>(id) || is::<Vec<u8>>(id) || is::<&'static [u8]>(id) || is::<Box<[u8]>>(id) || is::<Rc<[u8]>>(id)
+}
+
+/// Types whose `Hash` is that of an integer of at most 64 bits.
+#[inline(always)]
+fn is_integer_like(id: TypeId) -> bool {
+    macro_rules! is_any {
+        ($($integer:ty)*) => { $(is::<$integer>(id) || is::<NonZero<$integer>>(id))||* };
+    }
+    is_any!(u8 u16 u32 u64 usize i8 i16 i32 i64 isize) || is::<char>(id) || is::<bool>(id)
 }
 
 // Not `state.hash_one(value)`: `RandomState::hash_one` dispatches here, so that would recurse.
@@ -89,10 +100,14 @@ fn hash_generic<T: ?Sized, V: Hash + ?Sized>(state: &RandomState<T>, value: &V) 
 /// [RandomState::hash_one], with the hasher for `T`.
 #[inline(always)]
 pub(crate) fn hash_one<T: ?Sized, V: Hash + ?Sized>(state: &RandomState<T>, value: &V) -> u64 {
-    if is_string_like::<T>() {
+    // (Once: Its cost is compile time, and speed without optimization.)
+    let id = type_id_of::<T>();
+    if is_string_like(id) {
         state.hash_as_str(value)
-    } else if is_bytes_like::<T>() {
+    } else if is_bytes_like(id) {
         state.hash_as_bytes(value)
+    } else if is_integer_like(id) {
+        state.hash_as_integer(value)
     } else {
         hash_generic(state, value)
     }
@@ -109,6 +124,13 @@ impl<T: ?Sized> RandomState<T> {
     #[inline(always)]
     fn hash_as_bytes<V: Hash + ?Sized>(&self, value: &V) -> u64 {
         let mut hasher = AHasherBytes::new(self.build_hasher());
+        value.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    #[inline(always)]
+    fn hash_as_integer<V: Hash + ?Sized>(&self, value: &V) -> u64 {
+        let mut hasher = AHasherInt::new(self.build_hasher());
         value.hash(&mut hasher);
         hasher.finish()
     }
@@ -205,6 +227,32 @@ mod test {
                 assert_eq!(hashes, [expected; 9], "{:?}", s);
             }
         }
+    }
+
+    /// An integer hashes the same through any pointer to it, and under the state of a reference to one.
+    #[test]
+    fn test_integers_hash_alike() {
+        macro_rules! check {
+            ($($value:expr => $T:ty),* $(,)?) => { $({
+                let value: $T = $value;
+                let expected = state::<$T>().hash_one(value);
+                let by_reference = state::<&$T>();
+                assert_eq!(expected, state::<$T>().hash_one(&value));
+                assert_eq!(expected, state::<$T>().hash_one(&&value));
+                assert_eq!(expected, state::<$T>().hash_one(Box::new(value)));
+                assert_eq!(expected, state::<$T>().hash_one(Pointer(Box::new(value))));
+                assert_eq!(expected, by_reference.hash_one(value));
+                assert_eq!(expected, by_reference.hash_one(&value));
+            })* };
+        }
+        check!(
+            7 => u8, 7 => u16, 7 => u32, 7 => u64, 7 => usize, -7 => i8, -7 => i16, -7 => i32, -7 => i64,
+            -7 => isize, 'a' => char, true => bool, NonZero::new(7).unwrap() => NonZero<u64>,
+            NonZero::new(-7).unwrap() => NonZero<i32>,
+        );
+        // `NonZero` is no different from what it holds.
+        let number = NonZero::new(7_u64).unwrap();
+        assert_eq!(state::<u64>().hash_one(7_u64), state::<NonZero<u64>>().hash_one(number));
     }
 
     #[test]

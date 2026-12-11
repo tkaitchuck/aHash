@@ -235,6 +235,7 @@ cfg_if::cfg_if! {
 /// not have to be this exact type, but must hash the same as one. For example:
 /// * `T` can be `String` and any of `&str`, `Box<str>`, `Rc<str>` and `Arc<str>` etc. could be hashed.
 /// * `T` could be `Vec<u8>` and any of  `&[u8]`, `Box<[u8]>`, `Rc<[u8]>` and `Arc<[u8]>` or their references could be passed.
+/// * `T` could be `u64`, and  a `&u64`, `Box<u64>` etc. could be hashed.
 ///
 /// Using `T` as a different type is useful for avoiding the need to declare lifetimes.
 ///
@@ -525,7 +526,7 @@ impl<T: ?Sized> BuildHasher for RandomState<T> {
     /// [Hasher]: std::hash::Hasher
     /// [BuildHasher]: std::hash::BuildHasher
     /// [HashMap]: std::collections::HashMap
-    #[inline]
+    #[inline(always)]
     fn build_hasher(&self) -> AHasher {
         AHasher::from_random_state(self)
     }

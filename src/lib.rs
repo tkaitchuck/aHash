@@ -139,6 +139,7 @@ cfg_if::cfg_if! {
 mod aes_hash_test;
 #[cfg(test)]
 mod hash_quality_test;
+mod int_hash;
 
 // Used by `set_random_source` and the `runtime-rng` seeds. It needs atomic compare-and-swap.
 #[cfg(atomic_cas)]
