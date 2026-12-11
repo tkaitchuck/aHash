@@ -3,13 +3,11 @@ use core::hash::Hash;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-cfg_if::cfg_if! {
-    if #[cfg(aes_hash)] {
-        use crate::aes_hash::*;
-    } else {
-        use crate::fallback_hash::*;
-    }
-}
+use crate::AHasher;
+#[cfg(aes_hash)]
+use crate::aes_hash::AHasher as Core;
+#[cfg(not(aes_hash))]
+use crate::fallback_hash::AHasher as Core;
 cfg_if::cfg_if! {
     if #[cfg(feature = "std")] {
         extern crate std as alloc;
@@ -354,7 +352,7 @@ impl<T: ?Sized> RandomState<T> {
 
     fn from_keys(a: &[u64; 4], b: &[u64; 4], c: usize) -> RandomState<T> {
         let &[k0, k1, k2, k3] = a;
-        let mut hasher = AHasher::from_random_state(&RandomState::<()>::from_raw_keys(k0, k1, k2, k3));
+        let mut hasher = Core::from_random_state(&RandomState::<()>::from_raw_keys(k0, k1, k2, k3));
         hasher.write_usize(c);
         let mix = |l: u64, r: u64| {
             let mut h = hasher.clone();
@@ -493,7 +491,7 @@ impl<T: ?Sized> Default for SmallState<T> {
 }
 
 impl<T: ?Sized> BuildHasher for RandomState<T> {
-    type Hasher = AHasher;
+    type Hasher = AHasher<T>;
 
     /// Constructs a new [AHasher] with keys based on this [RandomState] object.
     /// This means that two different [RandomState]s will generate
@@ -527,8 +525,8 @@ impl<T: ?Sized> BuildHasher for RandomState<T> {
     /// [BuildHasher]: std::hash::BuildHasher
     /// [HashMap]: std::collections::HashMap
     #[inline(always)]
-    fn build_hasher(&self) -> AHasher {
-        AHasher::from_random_state(self)
+    fn build_hasher(&self) -> AHasher<T> {
+        crate::specialize::build_hasher(self)
     }
 
     /// Calculates the hash of a single value. This provides a more convenient (and faster) way to obtain a hash:
@@ -545,7 +543,7 @@ impl<T: ?Sized> BuildHasher for RandomState<T> {
 ```
     "##
     )]
-    /// This is similar to:
+    /// This gives the same hash as:
     #[cfg_attr(
         feature = "std",
         doc = r##" # Examples
@@ -577,7 +575,7 @@ impl<T: ?Sized> BuildHasher for RandomState<T> {
 }
 
 impl<T: ?Sized> BuildHasher for SmallState<T> {
-    type Hasher = AHasher;
+    type Hasher = AHasher<T>;
 
     /// Constructs a new [AHasher] with keys based on this [SmallState] object.
     /// This means that two different [SmallState]s will generate
@@ -611,8 +609,8 @@ impl<T: ?Sized> BuildHasher for SmallState<T> {
     /// [BuildHasher]: std::hash::BuildHasher
     /// [HashMap]: std::collections::HashMap
     #[inline(always)]
-    fn build_hasher(&self) -> AHasher {
-        AHasher::from_random_state(&self.random_state())
+    fn build_hasher(&self) -> AHasher<T> {
+        crate::specialize::build_hasher(&self.random_state())
     }
 
     /// Calculates the hash of a single value. This provides a more convenient (and faster) way to obtain a hash:
@@ -629,7 +627,7 @@ impl<T: ?Sized> BuildHasher for SmallState<T> {
 ```
     "##
     )]
-    /// This is similar to:
+    /// This gives the same hash as:
     #[cfg_attr(
         feature = "std",
         doc = r##" # Examples

@@ -19,17 +19,7 @@ use core::hash::Hasher;
 /// is back in the same position only after 128 blocks.
 const ROT: u32 = 25;
 
-/// A `Hasher` for hashing an arbitrary stream of bytes.
-///
-/// Instances of [`AHasher`] represent state that is updated while hashing data.
-///
-/// Each method updates the internal state based on the new data provided. Once
-/// all of the data has been provided, the resulting hash can be obtained by calling
-/// `finish()`
-///
-/// [Clone] is also provided in case you wish to calculate hashes for two different items that
-/// start with the same data.
-///
+/// A keyed `Hasher` for any sequence of writes, whatever the type of the values hashed.
 #[derive(Debug, Clone)]
 pub struct AHasher {
     /// The halves of each block's product go into one word each, and the words change places.
@@ -365,6 +355,7 @@ fn write_over_16(low: u64, high: u64, secrets: &mut Secrets, mut data: &[u8]) ->
 /// This is for values that hash the same as a `str`. For any other value it promises only not to panic. (See
 /// [RandomState].)
 #[cfg_attr(aes_hash, allow(dead_code))] // Not used with AES.
+#[derive(Debug, Clone)]
 pub(crate) struct AHasherStr(pub AHasher);
 
 impl Hasher for AHasherStr {
@@ -428,6 +419,7 @@ const UNANNOUNCED_ROT: u32 = 37;
 ///
 /// (Where a slice is hashed inline both lengths are the same value, so none of this is left in the code.)
 #[cfg_attr(aes_hash, allow(dead_code))] // Not used with AES.
+#[derive(Debug, Clone)]
 pub(crate) struct AHasherBytes {
     hasher: AHasher,
     /// The `write_usize` that is held.

@@ -66,18 +66,18 @@ jobs:
         run: cargo generate-lockfile
         env:
           CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
-      - name: Install 1.89.0
+      - name: Install 1.91.0
         uses: dtolnay/rust-toolchain@master
         with:
-            toolchain: 1.89.0
+            toolchain: 1.91.0
       - name: build
-        run: cargo +1.89.0 build --lib
+        run: cargo +1.91.0 build --lib
       - name: build nostd
-        run: cargo +1.89.0 build --lib --no-default-features
+        run: cargo +1.91.0 build --lib --no-default-features
       - name: build fixed-seed
-        run: cargo +1.89.0 build --lib --no-default-features --features std
+        run: cargo +1.91.0 build --lib --no-default-features --features std
       - name: build atomic-polyfill
-        run: cargo +1.89.0 build --lib --no-default-features --features atomic-polyfill
+        run: cargo +1.91.0 build --lib --no-default-features --features atomic-polyfill
   linux_arm7:
     name: Linux ARMv7
     runs-on: ubuntu-latest
@@ -88,12 +88,12 @@ jobs:
           toolchain: stable
           targets: armv7-unknown-linux-gnueabihf
       - run: cargo check --target armv7-unknown-linux-gnueabihf
-      - name: Install 1.89.0
+      - name: Install 1.91.0
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.89.0
+          toolchain: 1.91.0
           targets: armv7-unknown-linux-gnueabihf
-      - run: cargo +1.89.0 check --target armv7-unknown-linux-gnueabihf
+      - run: cargo +1.91.0 check --target armv7-unknown-linux-gnueabihf
   nightly_arm_aes:
     name: nightly-arm-aes
     runs-on: ubuntu-latest
@@ -125,12 +125,12 @@ jobs:
       - run: cargo check --target aarch64-apple-darwin
       - run: cargo test
       - run: cargo test --no-default-features --features compile-time-rng
-      - name: Install 1.89.0
+      - name: Install 1.91.0
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.89.0
+          toolchain: 1.91.0
           targets: aarch64-apple-darwin
-      - run: cargo +1.89.0 check --target aarch64-apple-darwin
+      - run: cargo +1.91.0 check --target aarch64-apple-darwin
   aarch64-nightly:
     name: Aarch64 nightly
     runs-on: macos-15
@@ -173,14 +173,14 @@ jobs:
       - run: cargo test --target i686-unknown-linux-gnu
       - name: check constrandom
         run: cargo check --no-default-features --features compile-time-rng --target i686-unknown-linux-gnu
-      - name: Install 1.89.0
+      - name: Install 1.91.0
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.89.0
+          toolchain: 1.91.0
           targets: i686-unknown-linux-gnu
-      - run: cargo +1.89.0 check --target i686-unknown-linux-gnu
+      - run: cargo +1.91.0 check --target i686-unknown-linux-gnu
       - name: check constrandom
-        run: cargo +1.89.0 check --no-default-features --features compile-time-rng --target i686-unknown-linux-gnu
+        run: cargo +1.91.0 check --no-default-features --features compile-time-rng --target i686-unknown-linux-gnu
   x86_64-unknown-linux-gnu:
     name: Linux x86_64
     runs-on: ubuntu-latest
@@ -196,13 +196,13 @@ jobs:
       - run: cargo test --target x86_64-unknown-linux-gnu
       - name: check constrandom
         run: cargo check --no-default-features --features compile-time-rng --target x86_64-unknown-linux-gnu
-      - name: Install 1.89.0
+      - name: Install 1.91.0
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.89.0
-      - run: cargo +1.89.0 check --target x86_64-unknown-linux-gnu
+          toolchain: 1.91.0
+      - run: cargo +1.91.0 check --target x86_64-unknown-linux-gnu
       - name: check constrandom
-        run: cargo +1.89.0 check --no-default-features --features compile-time-rng --target x86_64-unknown-linux-gnu
+        run: cargo +1.91.0 check --no-default-features --features compile-time-rng --target x86_64-unknown-linux-gnu
   riscv64gc-unknown-linux-gnu:
     name: Linux RISC-V 64
     runs-on: ubuntu-latest
@@ -225,12 +225,12 @@ jobs:
       - run: cargo test --target riscv64gc-unknown-linux-gnu
       - name: test constrandom
         run: cargo test --no-default-features --features compile-time-rng --target riscv64gc-unknown-linux-gnu
-      - name: Install 1.89.0
+      - name: Install 1.91.0
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.89.0
+          toolchain: 1.91.0
           targets: riscv64gc-unknown-linux-gnu
-      - run: cargo +1.89.0 check --target riscv64gc-unknown-linux-gnu
+      - run: cargo +1.91.0 check --target riscv64gc-unknown-linux-gnu
   bare-metal:
     name: bare metal
     runs-on: ubuntu-latest

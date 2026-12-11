@@ -4,17 +4,7 @@ use crate::operations::*;
 use crate::random_state::PI_U128X2;
 use core::hash::Hasher;
 
-/// A `Hasher` for hashing an arbitrary stream of bytes.
-///
-/// Instances of [`AHasher`] represent state that is updated while hashing data.
-///
-/// Each method updates the internal state based on the new data provided. Once
-/// all of the data has been provided, the resulting hash can be obtained by calling
-/// `finish()`
-///
-/// [Clone] is also provided in case you wish to calculate hashes for two different items that
-/// start with the same data.
-///
+/// A keyed `Hasher` for any sequence of writes, whatever the type of the values hashed.
 #[derive(Debug, Clone)]
 pub struct AHasher {
     /// A second copy of what `chain` last received, combined with `sum`.
@@ -311,6 +301,7 @@ impl Hasher for AHasher {
 ///
 /// This is for values that hash the same as a `str`. For any other value it promises only not to panic. (See
 /// [RandomState].)
+#[derive(Debug, Clone)]
 pub(crate) struct AHasherStr(pub AHasher);
 
 impl Hasher for AHasherStr {
@@ -370,6 +361,7 @@ const UNANNOUNCED_MULTIPLE: u64 = 0xC2B2_AE3D_27D4_EB4F;
 ///
 /// This is for values that hash the same as a `[u8]`. For any other value it promises only not to panic. (See
 /// [RandomState].)
+#[derive(Debug, Clone)]
 pub(crate) struct AHasherBytes {
     hasher: AHasher,
     /// The last `write_usize`, until the next `write`.
@@ -450,7 +442,7 @@ mod tests {
     #[cfg(feature = "compile-time-rng")]
     #[test]
     fn test_builder() {
-        use super::AHasher;
+        use crate::AHasher;
         use std::collections::HashMap;
         use std::hash::BuildHasherDefault;
 
@@ -462,7 +454,9 @@ mod tests {
     #[test]
     fn test_default() {
         use super::AHasher;
-        let hasher_a = AHasher::default();
+        // (What `crate::AHasher::default()` holds.)
+        let default = || AHasher::from_random_state(&RandomState::<()>::with_fixed_keys());
+        let hasher_a = default();
         let a_echo: [u64; 2] = hasher_a.echo.convert();
         let a_sum: [u64; 2] = hasher_a.sum.convert();
         assert_ne!(0, a_echo[0]);
@@ -473,7 +467,7 @@ mod tests {
         assert_ne!(a_sum[0], a_sum[1]);
         assert_ne!(a_echo[0], a_sum[0]);
         assert_ne!(a_echo[1], a_sum[1]);
-        let hasher_b = AHasher::default();
+        let hasher_b = default();
         let b_echo: [u64; 2] = hasher_b.echo.convert();
         let b_sum: [u64; 2] = hasher_b.sum.convert();
         assert_eq!(a_echo[0], b_echo[0]);
