@@ -1,4 +1,7 @@
-use crate::AHasher;
+#[cfg(aes_hash)]
+use crate::aes_hash::AHasher;
+#[cfg(not(aes_hash))]
+use crate::fallback_hash::AHasher;
 use crate::operations::multiply_halves;
 use core::hash::Hasher;
 
@@ -32,6 +35,7 @@ const MULTIPLES: [u64; 2] = [0x96B4_8C55_269C_A6B3, 0xD6A9_4B2C_CD55_6BA5];
 ///
 /// The value is multiplied twice, with different keys and multipliers,
 /// without data dependency so the latency is that of a single multiply plus ancillary operations.
+#[derive(Debug, Clone)]
 pub(crate) struct AHasherInt {
     /// The first key, and then the hash so far.
     buffer: u64,

@@ -108,14 +108,10 @@ mod convert;
 
 mod fallback_hash;
 
-cfg_if::cfg_if! {
-    if #[cfg(aes_hash)] {
-        mod aes_hash;
-        pub use crate::aes_hash::AHasher;
-    } else {
-        pub use crate::fallback_hash::AHasher;
-    }
-}
+#[cfg(aes_hash)]
+mod aes_hash;
+
+pub use crate::specialize::AHasher;
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "std")] {
