@@ -29,9 +29,9 @@ change.** What aHash offers, and keeps from one version to the next, is a set of
   suite. See [Quality](#quality).
 * **It is fast.** It uses what the CPU it is compiled for can do: The hardware AES instructions where they are enabled,
   and multiplication elsewhere.
-* **Its memory use is small and fixed.** A `RandomState` is 32 bytes. A hasher is 64 bytes with AES and 48 with the
-  fallback, whatever the length of the input. Nothing is allocated for a map or for a hash, there are no lookup
-  tables, and input is not buffered.
+* **Its memory use is small and fixed.** What a map holds is its `RandomState`, which is 32 bytes. `SmallState` is an
+  alternative that holds 8, in exchange for a slower `build_hasher`. The hasher itself exists only while one hash is
+  computed. Nothing is allocated for a map or for a hash, there are no lookup tables, and input is not buffered.
 
 The way aHash keeps these as hardware, compilers and the known attacks change is by adapting. Which algorithm is used
 depends on the target CPU and on how the program is compiled, and the algorithms themselves change when a faster

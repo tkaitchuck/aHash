@@ -27,7 +27,8 @@ AES is supported on x86, x86-64 and AArch64.
 
 Having AES makes strings much faster. For hashing integers there is no meaningful difference.
 
-The "`BuildHasher`" Which is held by the map holds onto 32 bytes of memory.
+The `BuildHasher` which is held by the map, `RandomState`, takes 32 bytes of memory. `SmallState` takes 8, but its
+`build_hasher` (called once per hash) is slower. The hasher itself only exists while a single hash is computed.
 
 ## Goals and Non-Goals
 
