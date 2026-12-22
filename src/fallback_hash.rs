@@ -1,12 +1,10 @@
 use crate::RandomState;
 use crate::convert::*;
 use crate::operations::MULTIPLE;
-use crate::operations::add_by_64s;
 use crate::operations::folded_multiply;
 use crate::operations::multiply_halves;
 use crate::operations::read_small;
 use crate::operations::stored_whole;
-use crate::operations::xor;
 #[cfg(test)]
 use crate::random_state::PI_U128X2;
 use core::hash::Hasher;
@@ -317,21 +315,20 @@ fn write_over_16(low: u64, high: u64, secrets: &mut Secrets, mut data: &[u8]) ->
         hasher.hash_in_2(first, second);
         if data.len() > 64 {
             let mut buffer = hasher.buffer;
-            let mut keys: u128 = hasher.keys.convert();
-            let increments: u128 = hasher.increments.convert();
+            let mut keys = hasher.keys;
+            let increments = hasher.increments;
             while data.len() > 32 {
                 let (blocks, rest) = data.read_u128x2();
                 for block in blocks {
-                    // (The keys stay in a vector register: One load, one xor and one add for a block. The operands
-                    // then have to be moved to be multiplied, but in a loop they are ready before the buffer is.)
-                    let operands: [u64; 2] = xor(block, keys).convert();
-                    keys = add_by_64s(keys, increments);
+                    let block: [u64; 2] = block.convert();
+                    let operands = [block[0] ^ keys[0], block[1] ^ keys[1]];
+                    keys = [keys[0].wrapping_add(increments[0]), keys[1].wrapping_add(increments[1])];
                     buffer = AHasher::combine(buffer, operands);
                 }
                 data = rest;
             }
             hasher.buffer = buffer;
-            hasher.keys = keys.convert();
+            hasher.keys = keys;
         } else {
             //len 33-64
             let ([first, second], _) = data.read_u128x2();
