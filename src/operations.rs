@@ -320,6 +320,47 @@ pub(crate) fn add_by_64s(a: u128, b: u128) -> u128 {
     }
 }
 
+cfg_if::cfg_if! {
+    if #[cfg(target_arch = "aarch64")] {
+        /// Two 64 bit words which are kept from one block to the next, such as keys, in the registers where that is
+        /// fastest. The results of [xor_words] and [add_words] are the same on every target.
+        // (In general registers: LLVM keeps the words there between blocks anyway, so in a vector each block would
+        // move them over and back.)
+        pub(crate) type Words = [u64; 2];
+
+        /// Returns `block ^ words`.
+        #[inline(always)]
+        pub(crate) fn xor_words(block: u128, words: Words) -> [u64; 2] {
+            let block: [u64; 2] = block.convert();
+            [block[0] ^ words[0], block[1] ^ words[1]]
+        }
+
+        /// Adds each word of `a` to the same word of `b`, wrapping.
+        #[inline(always)]
+        pub(crate) fn add_words(a: Words, b: Words) -> Words {
+            [a[0].wrapping_add(b[0]), a[1].wrapping_add(b[1])]
+        }
+    } else {
+        /// Two 64 bit words which are kept from one block to the next, such as keys, in the registers where that is
+        /// fastest. The results of [xor_words] and [add_words] are the same on every target.
+        // (In a vector register: One load, one xor and one add for a block. The result of the xor then has to be moved
+        // to be multiplied, but in a loop it is ready before the buffer is.)
+        pub(crate) type Words = u128;
+
+        /// Returns `block ^ words`.
+        #[inline(always)]
+        pub(crate) fn xor_words(block: u128, words: Words) -> [u64; 2] {
+            xor(block, words).convert()
+        }
+
+        /// Adds each word of `a` to the same word of `b`, wrapping.
+        #[inline(always)]
+        pub(crate) fn add_words(a: Words, b: Words) -> Words {
+            add_by_64s(a, b)
+        }
+    }
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
