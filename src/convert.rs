@@ -39,6 +39,13 @@ macro_rules! convert_primitive_bytes {
 convert!([u128; 4], [u8; 64]);
 convert!([u128; 2], [u8; 32]);
 convert!(u128, [u64; 2]);
+// (For words which some targets keep as they are. See [crate::operations::Words].)
+impl Convert<[u64; 2]> for [u64; 2] {
+    #[inline(always)]
+    fn convert(self) -> [u64; 2] {
+        self
+    }
+}
 convert_primitive_bytes!(u128, [u8; 16]);
 #[cfg(test)]
 convert!([u64; 2], [u8; 16]);
