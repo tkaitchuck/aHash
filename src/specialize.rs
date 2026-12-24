@@ -514,6 +514,58 @@ mod test {
         strings
     }
 
+    /// Different keys of one type get distinct hashes, even where they are made of the same parts, in another order or
+    /// split at another place.
+    #[test]
+    fn test_composite_keys_are_separated() {
+        fn pairs<T: Clone>(parts: &[T]) -> Vec<(T, T)> {
+            let pair = |a: &T| parts.iter().map(|b| (a.clone(), b.clone())).collect::<Vec<_>>();
+            parts.iter().flat_map(pair).collect()
+        }
+
+        // Lengths on both sides of each at which the hashers change how they read: 8, 16, 32, 64 and 128 bytes.
+        let lengths = [
+            0, 1, 2, 3, 4, 5, 7, 8, 9, 12, 15, 16, 17, 24, 31, 32, 33, 63, 64, 65, 127, 128, 129, 200,
+        ];
+
+        let mut strings = short_strings();
+        strings.extend(lengths.iter().filter(|&&n| n > 8).map(|&n| "a".repeat(n)));
+        assert_distinct(&state::<(String, String)>(), pairs(&strings), "(String, String)");
+
+        // Zeros, which could be mistaken for padding, and a value with every bit set.
+        let mut bytes: Vec<Vec<u8>> = strings.into_iter().map(String::into_bytes).collect();
+        // (`strings` has the empty one.)
+        for &n in lengths.iter().filter(|&&n| n > 0) {
+            bytes.extend([vec![0; n], vec![0xff; n]]);
+        }
+        assert_distinct(&state::<(Vec<u8>, Vec<u8>)>(), pairs(&bytes), "(Vec<u8>, Vec<u8>)");
+
+        let mut words: Vec<Vec<u32>> = (0..=40).map(|n| vec![0; n]).collect();
+        words.extend((1..=40).map(|n| vec![1; n]));
+        words.extend((1..=40).map(|n| (1..=n).collect()));
+        // (`[1]` is in both of the last two.)
+        words.sort();
+        words.dedup();
+        assert_distinct(&state::<(Vec<u32>, Vec<u32>)>(), pairs(&words), "(Vec<u32>, Vec<u32>)");
+
+        // Every list of up to 4 parts, empty ones included: `[]`, `[[]]` and `[[], []]` are different keys.
+        let parts: [Vec<u32>; 5] = [vec![], vec![0], vec![1], vec![0, 0], vec![0, 1]];
+        let mut nested: Vec<Vec<Vec<u32>>> = vec![vec![]];
+        let mut longest = nested.clone();
+        for _ in 0..4 {
+            longest = longest
+                .iter()
+                .flat_map(|list| {
+                    parts
+                        .iter()
+                        .map(move |part| [&list[..], std::slice::from_ref(part)].concat())
+                })
+                .collect();
+            nested.extend(longest.iter().cloned());
+        }
+        assert_distinct(&state::<Vec<Vec<u32>>>(), nested, "Vec<Vec<u32>>");
+    }
+
     /// A `Hash` which writes a `usize` only if there is one, and its bytes without their length.
     struct MaybeSized {
         size: Option<usize>,
