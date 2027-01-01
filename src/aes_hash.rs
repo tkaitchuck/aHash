@@ -15,7 +15,7 @@ use core::hash::Hasher;
 /// [Clone] is also provided in case you wish to calculate hashes for two different items that
 /// start with the same data.
 ///
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AHasher {
     /// A second copy of what `chain` last received, combined with `sum`.
     echo: u128,
