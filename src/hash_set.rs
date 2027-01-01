@@ -321,10 +321,6 @@ where
     T: Deserialize<'de> + Eq + Hash,
 {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        // `HashSet::deserialize` requires `RandomState: Default`, which is
-        // only implemented when an rng feature is enabled, so this did not
-        // compile with `std` + `serde` and no rng feature. Build the set
-        // with `RandomState::new` instead, as `FromIterator` does.
         let mut set = AHashSet::with_hasher(RandomState::new());
         Self::deserialize_in_place(deserializer, &mut set)?;
         Ok(set)
