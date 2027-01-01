@@ -321,12 +321,46 @@ where
     T: Deserialize<'de> + Eq + Hash,
 {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let hash_set = HashSet::deserialize(deserializer);
-        hash_set.map(|hash_set| Self(hash_set))
+        // `HashSet::deserialize` requires `RandomState: Default`, which is
+        // only implemented when an rng feature is enabled, so this did not
+        // compile with `std` + `serde` and no rng feature. Build the set
+        // with `RandomState::new` instead, as `FromIterator` does.
+        let mut set = AHashSet::with_hasher(RandomState::new());
+        Self::deserialize_in_place(deserializer, &mut set)?;
+        Ok(set)
     }
 
     fn deserialize_in_place<D: Deserializer<'de>>(deserializer: D, place: &mut Self) -> Result<(), D::Error> {
-        HashSet::deserialize_in_place(deserializer, place)
+        use serde::de::{SeqAccess, Visitor};
+
+        struct SetInPlaceVisitor<'a, T: 'a>(&'a mut AHashSet<T>);
+
+        impl<'a, 'de, T> Visitor<'de> for SetInPlaceVisitor<'a, T>
+        where
+            T: Deserialize<'de> + Eq + Hash,
+        {
+            type Value = ();
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a set")
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: SeqAccess<'de>,
+            {
+                self.0.clear();
+                self.0.reserve(seq.size_hint().unwrap_or(0).min(4096));
+
+                while let Some(value) = seq.next_element()? {
+                    self.0.insert(value);
+                }
+
+                Ok(())
+            }
+        }
+
+        deserializer.deserialize_seq(SetInPlaceVisitor(place))
     }
 }
 

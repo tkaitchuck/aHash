@@ -433,8 +433,13 @@ where
     V: Deserialize<'de>,
 {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let hash_map = HashMap::deserialize(deserializer);
-        hash_map.map(|hash_map| Self(hash_map))
+        // `HashMap::deserialize` requires `RandomState: Default`, which is
+        // only implemented when an rng feature is enabled, so this did not
+        // compile with `std` + `serde` and no rng feature. Build the map
+        // with `RandomState::new` instead, as `FromIterator` does.
+        let mut map = AHashMap::with_hasher(RandomState::new());
+        Self::deserialize_in_place(deserializer, &mut map)?;
+        Ok(map)
     }
 
     fn deserialize_in_place<D: Deserializer<'de>>(deserializer: D, place: &mut Self) -> Result<(), D::Error> {
