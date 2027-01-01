@@ -273,12 +273,14 @@ mod test {
     use std::collections::HashMap;
 
     #[test]
+    #[cfg(any(feature = "compile-time-rng", feature = "runtime-rng", feature = "no-rng"))]
     fn test_ahash_alias_map_construction() {
         let mut map = super::HashMap::with_capacity(1234);
         map.insert(1, "test");
     }
 
     #[test]
+    #[cfg(any(feature = "compile-time-rng", feature = "runtime-rng", feature = "no-rng"))]
     fn test_ahash_alias_set_construction() {
         let mut set = super::HashSet::with_capacity(1234);
         set.insert(1);
@@ -293,6 +295,7 @@ mod test {
     }
 
     #[test]
+    #[cfg(any(feature = "compile-time-rng", feature = "runtime-rng", feature = "no-rng"))]
     fn test_builder() {
         let mut map = HashMap::<u32, u64, RandomState>::default();
         map.insert(1, 3);
