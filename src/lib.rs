@@ -146,6 +146,7 @@ mod specialize;
 
 pub use crate::random_state::RandomState;
 
+use core::fmt;
 use core::hash::BuildHasher;
 
 #[cfg(feature = "std")]
@@ -247,6 +248,13 @@ impl Default for AHasher {
     }
 }
 
+/// Does not show the state of the hasher, because the keys could be recovered from it.
+impl fmt::Debug for AHasher {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad("AHasher { .. }")
+    }
+}
+
 // #[inline(never)]
 // #[doc(hidden)]
 // pub fn hash_test(input: &[u8]) -> u64 {
@@ -331,6 +339,16 @@ mod test {
         assert_ne!(h1, 0);
         assert_ne!(h2, 0);
         assert_ne!(h1, h2);
+    }
+
+    /// Whoever can read a log must not learn the keys, or anything about what was hashed.
+    #[test]
+    fn test_debug_does_not_reveal_state() {
+        let hasher = RandomState::with_seeds(1, 2, 3, 4).build_hasher();
+        let mut other = RandomState::with_seeds(5, 6, 7, 8).build_hasher();
+        other.write_u64(1234);
+        assert_eq!(format!("{:?}", hasher), format!("{:?}", other));
+        assert_eq!(format!("{:#?}", hasher), format!("{:#?}", other));
     }
 
     #[test]

@@ -29,7 +29,7 @@ const ROT: u32 = 25;
 /// [Clone] is also provided in case you wish to calculate hashes for two different items that
 /// start with the same data.
 ///
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AHasher {
     /// The halves of each block's product go into one word each, and the words change places.
     buffer: [u64; 2],
